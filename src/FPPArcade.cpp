@@ -204,10 +204,28 @@ void FPPArcadeGame::stop() {
         m->setRunningEffect(new ClearRunningEffect(m), 10);
     }
 }
+// Synchronously drop this plugin's effect from the model, for when the library
+// is about to go away and a ClearRunningEffect would never get to run. Only an
+// effect this plugin created is removed - the model may be running someone
+// else's - and the model is disabled afterwards so the last game frame is not
+// left lit.
 void FPPArcadeGame::clearEffect() {
     PixelOverlayModel *m = PixelOverlayManager::INSTANCE.getModel(modelName);
-    if (m != nullptr) {
-        m->clearRunningEffect();
+    if (m == nullptr) {
+        return;
+    }
+    bool cleared = false;
+    {
+        std::unique_lock<std::recursive_mutex> l(m->getRunningEffectMutex());
+        RunningEffect *e = m->getRunningEffect();
+        if (dynamic_cast<FPPArcadeGameEffect*>(e) || dynamic_cast<ClearRunningEffect*>(e)) {
+            m->clearRunningEffect();
+            cleared = true;
+        }
+    }
+    // Outside effectLock: setState() can wait on the output thread.
+    if (cleared) {
+        m->setState(PixelOverlayState(PixelOverlayState::PixelState::Disabled));
     }
 }
 //default behavior will map the axis directions to button presses
@@ -379,24 +397,8 @@ public:
         };
         FileMonitor::INSTANCE.AddFile(name, FPP_DIR_CONFIG("/plugin.fpp-arcade.json"), reload);
 
-        if (FileExists(FPP_DIR_CONFIG("/plugin.fpp-arcade.json"))) {
-            Json::Value root;
-            if (LoadJsonFromFile(FPP_DIR_CONFIG("/plugin.fpp-arcade.json"), root)
-                && root.isMember("games")) {
-                for (int x = 0; x < root["games"].size(); x++) {
-                    if (root["games"][x]["enabled"].asBool()) {
-                        std::string model = root["games"][x]["model"].asString();
-                        games[model].push_back(createGame(root["games"][x]));
-                        if (games[model].back() != nullptr) {
-                            // x is the row's position in the config array, which
-                            // is the number shown in the setup page's "#" column.
-                            games[model].back()->setIdx(x + 1);
-                        }
-                    }
-                }
-            }
-        }
-        
+        loadGames();
+
         if (FileExists(FPP_DIR_CONFIG("/joysticks.json"))) {
             Json::Value root;
             if (LoadJsonFromFile(FPP_DIR_CONFIG("/joysticks.json"), root)) {
@@ -419,17 +421,16 @@ public:
             }
         }
     }
-    // Give back everything outside this library that points into it. Nothing
-    // here is asynchronous, so no readiness predicate is needed.
-    // Rebuild the game list from what is on disk now. Runs on the main loop,
-    // which is also where the games are stepped and where a button event
-    // reaches them, so nothing can be part way through one.
+    // Rebuild the game list from what is on disk now. Runs from the
+    // constructor and then on the main loop, which is also where the games are
+    // stepped and where a button event reaches them, so nothing can be part
+    // way through one.
     void loadGames() {
         for (auto &a : games) {
             for (auto &g : a.second) {
                 // Stop anything running on a model before its game goes: the
                 // effect is owned by the overlay model, not by us.
-                if (g && g->isRunning()) {
+                if (g->isRunning()) {
                     g->stop();
                 }
                 delete g;
@@ -442,19 +443,28 @@ public:
             if (LoadJsonFromFile(FPP_DIR_CONFIG("/plugin.fpp-arcade.json"), root)
                 && root.isMember("games")) {
                 for (int x = 0; x < root["games"].size(); x++) {
-                    if (root["games"][x]["enabled"].asBool()) {
-                        std::string model = root["games"][x]["model"].asString();
-                        games[model].push_back(createGame(root["games"][x]));
-                        if (games[model].back() != nullptr) {
-                            // Match the setup page row number (see constructor).
-                            games[model].back()->setIdx(x + 1);
-                        }
+                    if (!root["games"][x]["enabled"].asBool()) {
+                        continue;
                     }
+                    // Never store a null: every list user calls through
+                    // front() without checking.
+                    FPPArcadeGame *g = createGame(root["games"][x]);
+                    if (g == nullptr) {
+                        LogWarn(VB_PLUGIN, "Arcade: unknown game '%s' in row %d, skipping\n",
+                                root["games"][x]["game"].asString().c_str(), x + 1);
+                        continue;
+                    }
+                    // x is the row's position in the config array, which is
+                    // the number shown in the setup page's "#" column.
+                    g->setIdx(x + 1);
+                    games[root["games"][x]["model"].asString()].push_back(g);
                 }
             }
         }
     }
 
+    // Give back everything outside this library that points into it. Nothing
+    // here is asynchronous, so no readiness predicate is needed.
     virtual std::function<bool()> shutdown() override {
         FileMonitor::INSTANCE.RemoveFile(name, FPP_DIR_CONFIG("/plugin.fpp-arcade.json"));
 #ifdef USE_SDL_CONTROLLERS
@@ -486,13 +496,11 @@ public:
         }
         // The overlay models own the running effect objects, whose vtables
         // live in this library. FPP is about to dlclose() us while its
-        // overlay thread keeps calling update() on them, so clear them all
-        // here, before that can happen.
+        // overlay thread keeps calling update() on them, so clear ours here,
+        // before that can happen.
         for (auto &a : games) {
             for (auto &g : a.second) {
-                if (g) {
-                    g->clearEffect();
-                }
+                g->clearEffect();
             }
         }
         resetArcadeState();
@@ -555,7 +563,7 @@ public:
             return std::make_unique<Command::ErrorResult>("FPP Arcade No games configured for model " + model);
         }
         auto target = std::find_if(candidates.begin(), candidates.end(), [idx](FPPArcadeGame *g) {
-            return g != nullptr && g->getIdx() == idx;
+            return g->getIdx() == idx;
         });
         if (target == candidates.end()) {
             return std::make_unique<Command::ErrorResult>("FPP Arcade Could not find game matching " + args[0] + " for model " + model);
