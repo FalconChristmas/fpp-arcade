@@ -397,8 +397,22 @@ public:
         };
         FileMonitor::INSTANCE.AddFile(name, FPP_DIR_CONFIG("/plugin.fpp-arcade.json"), reload);
 
-        loadGames();
+        // Same for the controller mappings saved by the Joysticks page, so a
+        // newly mapped button works as soon as the page is saved.
+        std::function<void()> reloadJoysticks = [this]() {
+            LogInfo(VB_PLUGIN, "Arcade: joystick mappings changed, reloading\n");
+            loadJoystickMappings();
+        };
+        FileMonitor::INSTANCE.AddFile(name, FPP_DIR_CONFIG("/joysticks.json"), reloadJoysticks);
 
+        loadGames();
+        loadJoystickMappings();
+    }
+    // Rebuild the button/axis -> command map from joysticks.json. Runs from
+    // the constructor and then from FileMonitor's main-loop timer, which is
+    // also the thread processEvent() runs on, so the map needs no lock.
+    void loadJoystickMappings() {
+        events.clear();
         if (FileExists(FPP_DIR_CONFIG("/joysticks.json"))) {
             Json::Value root;
             if (LoadJsonFromFile(FPP_DIR_CONFIG("/joysticks.json"), root)) {
@@ -422,10 +436,9 @@ public:
         }
     }
     // Rebuild the game list from what is on disk now. Runs from the
-    // constructor and then on the main loop, which is also where the games are
-    // stepped and where a button event reaches them, so nothing can be part
-    // way through one.
+    // constructor and then on the main loop.
     void loadGames() {
+        std::lock_guard<std::recursive_mutex> l(gamesLock);
         for (auto &a : games) {
             for (auto &g : a.second) {
                 // Stop anything running on a model before its game goes: the
@@ -467,6 +480,7 @@ public:
     // here is asynchronous, so no readiness predicate is needed.
     virtual std::function<bool()> shutdown() override {
         FileMonitor::INSTANCE.RemoveFile(name, FPP_DIR_CONFIG("/plugin.fpp-arcade.json"));
+        FileMonitor::INSTANCE.RemoveFile(name, FPP_DIR_CONFIG("/joysticks.json"));
 #ifdef USE_SDL_CONTROLLERS
         // Stop pumping SDL, then take back the event filter. SDL keeps
         // controller_event_filter - a function pointer into this .so - in a
@@ -498,9 +512,12 @@ public:
         // live in this library. FPP is about to dlclose() us while its
         // overlay thread keeps calling update() on them, so clear ours here,
         // before that can happen.
-        for (auto &a : games) {
-            for (auto &g : a.second) {
-                g->clearEffect();
+        {
+            std::lock_guard<std::recursive_mutex> l(gamesLock);
+            for (auto &a : games) {
+                for (auto &g : a.second) {
+                    g->clearEffect();
+                }
             }
         }
         resetArcadeState();
@@ -514,6 +531,7 @@ public:
         SDL_SetEventFilter(nullptr, nullptr);
 #endif
         resetArcadeState();
+        std::lock_guard<std::recursive_mutex> l(gamesLock);
         for (auto & a : games) {
             for (auto &g : a.second) {
                 delete g;
@@ -558,6 +576,7 @@ public:
     std::unique_ptr<Command::Result>  selectGame(const std::vector<std::string> &args) {
         int idx = std::atoi(args[0].c_str());
         const std::string model = args.size() > 1 ? args[1] : "";
+        std::lock_guard<std::recursive_mutex> l(gamesLock);
         auto &candidates = games[model];
         if (candidates.empty()) {
             return std::make_unique<Command::ErrorResult>("FPP Arcade No games configured for model " + model);
@@ -590,6 +609,7 @@ public:
         int value = args.size() > 2 ? std::atoi(args[2].c_str()) : 0;
         const std::string joystickName = args.size() > 3 ? args[3] : "";
 
+        std::lock_guard<std::recursive_mutex> l(gamesLock);
         if (model != "") {
             if (!games[model].empty()) {
                 games[model].front()->axis(axis, value, joystickName);
@@ -606,6 +626,7 @@ public:
     virtual std::unique_ptr<Command::Result> runCommand(const std::vector<std::string> &args) {
         const std::string button = args[0];
         const std::string model = args.size() > 1 ? args[1] : "";
+        std::lock_guard<std::recursive_mutex> l(gamesLock);
         if (model != "") {
             if (!games[model].empty()) {
                 handleButton(games[model], button, args);
@@ -868,6 +889,12 @@ public:
         }
     }
     
+    // The arcade commands run on whichever thread runs the command - an HTTP
+    // thread for /api/command, MQTT, MultiSync or the main loop - while the
+    // game list is rebuilt on the main loop when the config changes. Every
+    // use of 'games' holds gamesLock. Recursive in case a game's stop() or
+    // button() ever runs an arcade command itself.
+    std::recursive_mutex gamesLock;
     std::map<std::string, std::list<FPPArcadeGame*>> games;
     
     class Joystick {
