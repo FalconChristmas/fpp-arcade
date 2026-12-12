@@ -20,9 +20,13 @@ endif
 %.o: %.cpp Makefile
 	$(CCACHE) $(CC) $(CFLAGS) $(CXXFLAGS) $(CXXFLAGS_$@) -c $< -o $@
 
+# Linked beside the old library and renamed over it, so a running fppd keeps
+# the copy it has loaded until it restarts. Linking straight onto it rewrote
+# the file fppd was running from, and it died of a bus error.
 libfpp-arcade.$(SHLIB_EXT): $(OBJECTS_fpp_arcade_so) $(SRCDIR)/libfpp.$(SHLIB_EXT)
-	$(CCACHE) $(CC) -shared $(CFLAGS_$@) $(OBJECTS_fpp_arcade_so) $(LIBS_fpp_arcade_so) $(LDFLAGS) -o $@
+	$(CCACHE) $(CC) -shared $(CFLAGS_$@) $(OBJECTS_fpp_arcade_so) $(LIBS_fpp_arcade_so) $(LDFLAGS) -o $@.new
+	mv -f $@.new $@
 
 clean:
-	rm -f libfpp-arcade.so $(OBJECTS_fpp_arcade_so)
+	rm -f libfpp-arcade.$(SHLIB_EXT) libfpp-arcade.$(SHLIB_EXT).new $(OBJECTS_fpp_arcade_so)
 
