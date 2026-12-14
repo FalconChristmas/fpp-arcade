@@ -694,7 +694,7 @@ public:
         WaitingUntilOutput = false;
         resetFrameTimer();
 
-        LogInfo(VB_PLUGIN, "[Breakout] Level %d loaded: destructible=%d, totalBlocks=%zu",
+        LogInfo(VB_PLUGIN, "[Breakout] Level %d loaded: destructible=%d, totalBlocks=%zu\n",
                 currentLevel + 1, remainingDestructible, blocks.size());
     }
 
@@ -865,7 +865,7 @@ public:
                     maybeSpawnPowerUp(*it);
                     markBrickGone(it->row, it->col);
                     it = blocks.erase(it);
-                    LogDebug(VB_PLUGIN, "[Breakout] destroyed by ball, remainingDestructible=%d", remainingDestructible);
+                    LogDebug(VB_PLUGIN, "[Breakout] destroyed by ball, remainingDestructible=%d\n", remainingDestructible);
                     } else {
                         ++it;
                         continue;
@@ -929,20 +929,11 @@ public:
         }
     }
 
-    // Helper: dump any remaining destructible bricks with coords/HP
-    void dumpRemainingBricks() const {
-        for (const auto& b : blocks) {
-            if (!b.indestructible) {
-                LogInfo(VB_PLUGIN, "[Breakout] remaining brick row=%d col=%d x=%.1f y=%.1f hp=%d",
-                        b.row, b.col, b.x, b.y, b.hitPoints);
-            }
-        }
-    }
 
     int32_t handleLevelClear() {
         currentLevel++;
         if (currentLevel < levelCount()) {
-            LogInfo(VB_PLUGIN, "[Breakout] Advancing to level %d", currentLevel + 1);
+            LogInfo(VB_PLUGIN, "[Breakout] Advancing to level %d\n", currentLevel + 1);
             lives = std::min(MAX_LIVES, lives + 2);   // two extra lives for every level cleared
             loadLevel(currentLevel);
             CopyToModel();
@@ -1562,7 +1553,7 @@ public:
                     maybeSpawnPowerUp(*targetIt);
                     markBrickGone(targetIt->row, targetIt->col);
                     blocks.erase(targetIt);
-                    LogDebug(VB_PLUGIN, "[Breakout] destroyed by laser, remainingDestructible=%d", remainingDestructible);
+                    LogDebug(VB_PLUGIN, "[Breakout] destroyed by laser, remainingDestructible=%d\n", remainingDestructible);
                 }
                 it = lasers.erase(it);
             } else {
@@ -1784,21 +1775,11 @@ public:
 
         removeLostBalls();
 
-        // When close to clear, log both counters and dump any stragglers
-        if (remainingDestructible <= 10) {
-            int liveDestructibleDbg = countDestructible();
-            LogInfo(VB_PLUGIN, "[Breakout] Near clear: rem=%d live=%d blocks=%zu",
-                    std::max(0, remainingDestructible), liveDestructibleDbg, blocks.size());
-            if (liveDestructibleDbg > 0 && liveDestructibleDbg <= 6) {
-                dumpRemainingBricks();
-            }
-        }
-
-        // ✅ Win condition (counter or live scan)
+        // Win condition (counter or live scan)
         if (remainingDestructible < 0) remainingDestructible = 0;
         int liveDestructible = countDestructible();
         if (!bossOn() && (remainingDestructible == 0 || liveDestructible == 0 || blocks.empty())) {
-            LogInfo(VB_PLUGIN, "[Breakout] LEVEL CLEARED (level=%d) rem=%d live=%d size=%zu",
+            LogInfo(VB_PLUGIN, "[Breakout] LEVEL CLEARED (level=%d) rem=%d live=%d size=%zu\n",
                     currentLevel + 1, remainingDestructible, liveDestructible, blocks.size());
             return handleLevelClear();
         }
@@ -1812,7 +1793,7 @@ public:
         if (balls.empty() && !portalTouched && bossMeltMs <= 0.0) {
             if (lives > 0) {
                 --lives;
-                LogInfo(VB_PLUGIN, "[Breakout] Life lost. Lives remaining=%d (level %d)", lives, currentLevel + 1);
+                LogInfo(VB_PLUGIN, "[Breakout] Life lost. Lives remaining=%d (level %d)\n", lives, currentLevel + 1);
 
                 // The paddle's powers end; a capsule still falling keeps
                 // falling, to be caught after the respawn, and an open portal
@@ -1849,7 +1830,7 @@ public:
                 return 300; // or 250 if you prefer snappier
             } else {
                 GameOn = false;
-                LogInfo(VB_PLUGIN, "[Breakout] GAME OVER on level %d", currentLevel + 1);
+                LogInfo(VB_PLUGIN, "[Breakout] GAME OVER on level %d\n", currentLevel + 1);
                 int scl = fitTextScale({"GAME", "OVER"}, std::max(1, (int)paddle.height));
                 CopyToModel(0.2f, false);
                 outputString("GAME", centeredTextX("GAME", scl),
