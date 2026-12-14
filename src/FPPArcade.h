@@ -34,6 +34,13 @@ void arcadeButton(std::list<FPPArcadeGame *> &games, const std::string &button);
 int arcadeToInt(const std::string &v, int def);
 float arcadeToFloat(const std::string &v, float def);
 
+// How many LEDs each way a game pixel is on a model, from a game's Pixel
+// Scaling setting: the setting itself, or with 0 (Automatic) as many as leave
+// the game about 60 x 25 pixels to play on - 1 on anything under 120 x 50,
+// 2 on a 128 x 64 panel, 3 on 192 x 96. Never so many that the game has
+// fewer than 24 x 12 pixels.
+int arcadeGameScale(PixelOverlayModel *m, int setting);
+
 // The axes FPP Arcade Axis takes: Up -> Down, Left -> Right, Down -> Up, Right -> Left.
 extern std::vector<std::string> AXIS;
 
@@ -88,6 +95,42 @@ class FPPArcadeGameEffect : public RunningEffect {
 public:
     FPPArcadeGameEffect(PixelOverlayModel *m);
     virtual ~FPPArcadeGameEffect();
+
+    // Lines of 3x5 text centred on the model over a black box, so a busy
+    // playfield doesn't show through the letters. Draws as many lines as fit.
+    void textBox(const std::vector<std::string> &lines, int r, int g, int b);
+    // The least textBox() makes its letters, where they fit: a game drawn at
+    // a Pixel Scaling sets it to that, so GAME OVER is no smaller than the game.
+    int textScaleMin = 1;
+    // For a game drawn on an ArcadeCanvas: sizes the canvas to the model at
+    // the game's Pixel Scaling (arcadeGameScale()) - less, if that would
+    // leave the game fewer than minW x minH pixels - and gives back the
+    // game's size in W and H. After it, letters drawn with the default scale
+    // (no scl, no PanelTransform) are in game pixels, as the canvas is.
+    template <typename CANVAS>
+    void sizeGame(CANVAS &c, int pixelScale, int minW, int minH, int &W, int &H) {
+        int mw = 0, mh = 0;
+        const int s = gameScaleFor(pixelScale, minW, minH, mw, mh);
+        c.resize(mw, mh, s);
+        W = std::max(minW, c.W);
+        H = std::max(minH, c.H);
+        useGameScale(c.W, c.H, s);
+    }
+    // Its two halves: the scale to use and the model's size in LEDs; and
+    // putting the letters in game pixels.
+    int gameScaleFor(int pixelScale, int minW, int minH, int &ledsW, int &ledsH) const;
+    void useGameScale(int gameW, int gameH, int s);
+
+    // For games that leave the copy to the lights to FPP's output loop
+    // (setOverlayBufferDirty) and draw a frame in more than one pass - the
+    // picture, then the score over it. That loop copies whenever it runs, so
+    // it could take a frame the game was still drawing: the picture without
+    // the score, which showed as the score flickering. beginFrame() withdraws
+    // a finished frame FPP hasn't taken yet before drawing over it (the one
+    // already on the lights stays up), and endFrame() offers the next once
+    // it's complete.
+    void beginFrame();
+    void endFrame();
 
     // A game's own button() calls menuButton() first, while a game is on, and
     // does nothing more with a press it returns true for: Start, which opens

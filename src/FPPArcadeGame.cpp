@@ -75,6 +75,65 @@ float FPPArcadeGame::findFloatOption(const std::string &s, float def) {
     return arcadeToFloat(findOption(s, ""), def);
 }
 
+void FPPArcadeGameEffect::beginFrame() {
+    model->setOverlayBufferDirty(false);
+}
+void FPPArcadeGameEffect::endFrame() {
+    model->setOverlayBufferDirty(true);
+}
+
+int arcadeGameScale(PixelOverlayModel *m, int setting) {
+    int w = 0, h = 0;
+    m->getSize(w, h);
+    int s = setting > 0 ? setting : std::max(1, std::min(w / 60, h / 25));
+    while (s > 1 && (w / s < 24 || h / s < 12)) {
+        --s;
+    }
+    return s;
+}
+
+int FPPArcadeGameEffect::gameScaleFor(int pixelScale, int minW, int minH, int &ledsW, int &ledsH) const {
+    model->getSize(ledsW, ledsH);
+    int s = std::max(1, pixelScale);
+    while (s > 1 && (ledsW / s < minW || ledsH / s < minH)) {
+        --s;
+    }
+    return s;
+}
+void FPPArcadeGameEffect::useGameScale(int gameW, int gameH, int s) {
+    if (s > 1) {
+        setPlayfield(gameW, gameH, s);
+        textScaleMin = s;
+    }
+}
+
+void FPPArcadeGameEffect::textBox(const std::vector<std::string> &lines, int r, int g, int b) {
+    // Letters 2, 3... times the size on a model of 120 x 50 or more, as the
+    // titles are (GameTitleEffect::textScale), where they fit.
+    int scl = fitTextScale(lines, std::max(textScaleMin, std::min(model->getWidth() / 60, model->getHeight() / 25)));
+    // And no bigger than shows every line: GAME OVER without the score is worse than small.
+    while (scl > 1 && (int)lines.size() * 6 - 1 > model->getHeight() / scl) {
+        --scl;
+    }
+    const int W = model->getWidth() / scl, H = model->getHeight() / scl;   // in letter pixels
+    const int n = std::min<int>((int)lines.size(), std::max(1, (H + 1) / 6));
+    size_t longest = 1;
+    for (int k = 0; k < n; ++k) {
+        longest = std::max(longest, lines[k].size());
+    }
+    const int w = (int)longest * 4 + 1, h = n * 6 + 1;
+    const int x0 = std::max(0, (W - w) / 2), y0 = std::max(0, (H - h) / 2);
+    for (int y = y0 * scl; y < std::min(model->getHeight(), (y0 + h) * scl); ++y) {
+        for (int x = x0 * scl; x < std::min(model->getWidth(), (x0 + w) * scl); ++x) {
+            model->setOverlayPixelValue(x, y, 0, 0, 0);
+        }
+    }
+    PanelTransform pt(this);
+    for (int k = 0; k < n; ++k) {
+        outputString(lines[k], centerTextX(lines[k], scl), y0 + 1 + k * 6, r, g, b, scl);
+    }
+}
+
 bool FPPArcadeGame::takeExitRequest() {
     PixelOverlayModel *m = PixelOverlayManager::INSTANCE.getModel(modelName);
     if (m == nullptr) {
