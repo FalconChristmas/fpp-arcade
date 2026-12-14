@@ -40,6 +40,10 @@ public:
     
     virtual void button(const std::string &button) {}
     virtual void axis(const std::string &axis, int value, const std::string &joystickName = "");
+    // True for a game that tells controllers apart: axis() then adds "|name",
+    // the controller's name, to the button it passes on. The others get the
+    // plain button.
+    virtual bool wantsJoystickName() { return false; }
 
     
     // True while the game is being played: its title on the model doesn't count.
@@ -52,6 +56,8 @@ public:
     bool takeRestartRequest();
 
     const std::string &getModelName() const { return modelName; }
+    // An option as a whole number; def if it isn't set or isn't a number.
+    int findIntOption(const std::string &s, int def);
 
     int getIdx() const { return idx; };
     void setIdx(int i) { idx = i; }
@@ -112,14 +118,26 @@ public:
         ~PanelTransform();
     private:
         FPPArcadeGameEffect *e;
-        int s, ox, oy, w;
+        int s, ox, oy, w, h;
     };
 
     int scale;
     int offsetX;
     int offsetY;
-    // The playfield's width in game cells, for centerTextX(); 0: the model's.
-    int pfW = 0;
+    // The playfield, pfW x pfH game cells of `scale` LEDs each, centred on the
+    // model: sets scale, offsetX and offsetY to match, so what a game draws
+    // and where it thinks its walls are agree. 0 for a size (or more than
+    // the model holds) fills the model.
+    void setPlayfield(int logicalW, int logicalH, int scl);
+    int pfW = 0;   // 0 until set: the model's, for centerTextX()
+    int pfH = 0;
+
+    // The time since the last call, for games that move by the clock and
+    // not by the frame: fallbackMs on the first call, and never more than
+    // maxClampMs, so a stall doesn't become one huge step. resetFrameTimer()
+    // starts it afresh (as resume() does, so a pause isn't counted).
+    double consumeElapsedMs(double fallbackMs, double maxClampMs = 250.0);
+    void resetFrameTimer();
 protected:
     void drawPauseMenu();
     virtual void handlePauseInput(const std::string &button);
@@ -128,6 +146,8 @@ protected:
     PauseMenu pauseMenu;
     std::atomic<bool> exitWanted{false};
     std::atomic<bool> restartWanted{false};
+    std::chrono::steady_clock::time_point lastFrameTime = std::chrono::steady_clock::now();
+    bool firstFrame = true;
 };
 
 #endif

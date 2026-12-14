@@ -48,6 +48,18 @@ bool FPPArcadeGame::isRunning() {
     return false;
 }
 
+int FPPArcadeGame::findIntOption(const std::string &s, int def) {
+    const std::string v = findOption(s, "");
+    if (v.empty()) {
+        return def;
+    }
+    try {
+        return std::stoi(v);
+    } catch (...) {
+        return def;   // blank or junk in the config must not throw out of a button press
+    }
+}
+
 bool FPPArcadeGame::takeExitRequest() {
     PixelOverlayModel *m = PixelOverlayManager::INSTANCE.getModel(modelName);
     FPPArcadeGameEffect *effect = m ? dynamic_cast<FPPArcadeGameEffect *>(m->getRunningEffect()) : nullptr;
@@ -152,7 +164,7 @@ void FPPArcadeGame::axis(const std::string &axis, int value, const std::string &
         lastValues[1] = value;
     }
     if (btn != "") {
-        if (joystickName != "") {
+        if (joystickName != "" && wantsJoystickName()) {
             btn += "|" + joystickName;
         }
         button(btn);
@@ -361,17 +373,56 @@ int FPPArcadeGameEffect::fitTextScale(const std::vector<std::string> &lines, int
 }
 
 FPPArcadeGameEffect::PanelTransform::PanelTransform(FPPArcadeGameEffect *eff)
-    : e(eff), s(eff->scale), ox(eff->offsetX), oy(eff->offsetY), w(eff->pfW) {
+    : e(eff), s(eff->scale), ox(eff->offsetX), oy(eff->offsetY), w(eff->pfW), h(eff->pfH) {
     e->scale = 1;
     e->offsetX = 0;
     e->offsetY = 0;
     e->pfW = e->model->getWidth();
+    e->pfH = e->model->getHeight();
 }
 FPPArcadeGameEffect::PanelTransform::~PanelTransform() {
     e->scale = s;
     e->offsetX = ox;
     e->offsetY = oy;
     e->pfW = w;
+    e->pfH = h;
+}
+
+void FPPArcadeGameEffect::setPlayfield(int logicalW, int logicalH, int scl) {
+    if (scl < 1) {
+        scl = 1;
+    }
+    const int maxW = std::max(1, model->getWidth() / scl);
+    const int maxH = std::max(1, model->getHeight() / scl);
+    // 0 = fill the panel. Oversized values are clamped rather than honoured so a
+    // playfield can never be drawn partly off the model.
+    pfW = (logicalW <= 0 || logicalW > maxW) ? maxW : logicalW;
+    pfH = (logicalH <= 0 || logicalH > maxH) ? maxH : logicalH;
+    scale = scl;
+    offsetX = std::max(0, (model->getWidth()  - pfW * scl) / 2);
+    offsetY = std::max(0, (model->getHeight() - pfH * scl) / 2);
+}
+
+double FPPArcadeGameEffect::consumeElapsedMs(double fallbackMs, double maxClampMs) {
+    auto now = std::chrono::steady_clock::now();
+    double elapsed = std::chrono::duration<double, std::milli>(now - lastFrameTime).count();
+    lastFrameTime = now;
+    if (firstFrame) {
+        firstFrame = false;
+        return fallbackMs;
+    }
+    if (elapsed <= 0.0) {
+        elapsed = fallbackMs;
+    }
+    if (maxClampMs > 0.0) {
+        elapsed = std::min(elapsed, maxClampMs);
+    }
+    return elapsed;
+}
+
+void FPPArcadeGameEffect::resetFrameTimer() {
+    firstFrame = true;
+    lastFrameTime = std::chrono::steady_clock::now();
 }
 
 void FPPArcadeGameEffect::drawUnderline(int x, int y, int length, int r, int g, int b, int scl) {
@@ -512,6 +563,7 @@ void FPPArcadeGameEffect::pause() {
 
 void FPPArcadeGameEffect::resume() {
     paused = false;
+    resetFrameTimer();
 }
 
 void FPPArcadeGameEffect::restart() {
@@ -702,10 +754,10 @@ private:
     // How to play each game, shown under its title: a few words a line, in
     // the 3x5 letters (15 to a line on a 60-wide wall).
     static inline const std::map<std::string, std::vector<std::string>> HOW_TO = {
-        {"Tetris", {"ARROWS: MOVE", "UP: TURN", "DOWN: FASTER"}},
+        {"Tetris", {"ARROWS: MOVE", "UP OR A: TURN", "DOWN: FASTER"}},
         {"Pong", {"KEEP THE BALL", "IN PLAY", "FIRST TO 5 WINS"}},
-        {"Snake", {"ARROWS: STEER", "EAT THE DOTS"}},
-        {"Breakout", {"LEFT RIGHT:", "MOVE"}},
+        {"Snake", {"ARROWS: STEER", "A B: 2ND SNAKE"}},
+        {"Breakout", {"ARROWS: MOVE", "A OR B: LAUNCH"}},
     };
 
     std::string title;
