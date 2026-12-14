@@ -35,28 +35,61 @@ $pluginJson = convertAndGetSettings();
 var arcadeConfig = <? echo json_encode($pluginJson, JSON_PRETTY_PRINT); ?>;
 
 
+// One option: a number box, or a list when choices is given. n is its place
+// in the row (the class SaveGame() looks for), name what the game reads.
+function ArcadeOption(n, label, name, def, min, max, step, title, choices) {
+    var html = "<span style='white-space: nowrap;' title=\"" + (title || "") + "\">" + label + ": ";
+    if (choices) {
+        html += "<select class='option" + n + "' data-optionname='" + name + "'>";
+        for (var i = 0; i < choices.length; i++) {
+            html += "<option value='" + choices[i][0] + "'" + (choices[i][0] == def ? " selected" : "") + ">" + choices[i][1] + "</option>";
+        }
+        html += "</select>";
+    } else {
+        html += "<input type='number' value='" + def + "' min='" + min + "' max='" + max + "' step='" + (step || 1)
+              + "' class='option" + n + "' data-optionname='" + name + "'/>";
+    }
+    return html + "</span>&nbsp; ";
+}
+var ARCADE_YESNO = [['1', 'Yes'], ['0', 'No']];
+var ARCADE_FILL = "In game cells. 0 fills the model.";
+
 function GetTetrisOptions() {
-    var html = "Rows: <input type='number' value='20' min='1' max='50' class='option1' data-optionname='Rows'/>&nbsp;";
-    html += "Colums: <input type='number' value='11' min='1' max='30' class='option2' data-optionname='Colums'/>&nbsp;";
-    html += "Pixel Scaling: <input type='number' value='1' min='1' max='20' class='option3' data-optionname='Pixel Scaling'/>";
+    var html = ArcadeOption(1, "Rows", "Rows", 20, 0, 50, 1, "0 fills the model.");
+    html += ArcadeOption(2, "Colums", "Colums", 11, 0, 30, 1, "0 fills the model.");
+    html += ArcadeOption(3, "Pixel Scaling", "Pixel Scaling", 1, 1, 20, 1, "Each game cell is this many LEDs square.");
     return html;
 }
 function GetPongOptions() {
-    var html = "Pixel Scaling: <input type='number' value='1' min='1' max='20' class='option1' data-optionname='Pixel Scaling'/>&nbsp;";
-    html += "Controls: <select class='option2' data-optionname='Controls'>";
-    html += "<option value='1'>Up/Down and Left/Right</option>";
-    html += "<option value='2'>UpLeft/DownLeft and UpRight/DownRight</option>";
-    html += "<option value='3'>Up/Left and Right/Down </option>";
-    html += "<option value='4'>Multi-Player</option>";
-    html += "</select>"
+    var html = ArcadeOption(1, "Pixel Scaling", "Pixel Scaling", 1, 1, 20, 1, "Each game cell is this many LEDs square.");
+    html += ArcadeOption(2, "Controls", "Controls", '1', 0, 0, 1,
+        "Which buttons move each paddle. Multi-Player: the second player's controller is the one whose name ends in 2; with one controller, B and A move the second paddle.",
+        [['1', 'Up/Down and Left/Right'], ['2', 'UpLeft/DownLeft and UpRight/DownRight'], ['3', 'Up/Left and Right/Down'], ['4', 'Multi-Player']]);
+    html += ArcadeOption(3, "Fastest ball", "Top Speed", 1.8, 1, 5, 0.1, "The ball speeds up as the game goes on, to this many times its starting speed. 1 keeps it the same.");
+    html += ArcadeOption(4, "Seconds to top speed", "Speed Up", 90, 5, 1800, 1, "Seconds of play before the ball is at its fastest.");
+    html += ArcadeOption(5, "Playfield Width", "Playfield Width", 0, 0, 500, 1, ARCADE_FILL);
+    html += ArcadeOption(6, "Playfield Height", "Playfield Height", 0, 0, 500, 1, ARCADE_FILL);
     return html;
 }
 function GetSnakeOptions() {
-    var html = "Pixel Scaling: <input type='number' value='1' min='1' max='20' class='option1' data-optionname='Pixel Scaling'/>";
+    var html = ArcadeOption(1, "Pixel Scaling", "Pixel Scaling", 1, 1, 20, 1, "Each game cell is this many LEDs square.");
+    html += ArcadeOption(2, "Playfield Width", "Playfield Width", 0, 0, 500, 1, ARCADE_FILL);
+    html += ArcadeOption(3, "Playfield Height", "Playfield Height", 0, 0, 500, 1, ARCADE_FILL);
     return html;
 }
 function GetBreakoutOptions() {
-    var html = "";
+    var html = ArcadeOption(1, "Brick width", "Brick Width", 0, 0, 10, 1, "LEDs. 0 picks one.");
+    html += ArcadeOption(2, "Gap between bricks", "Brick Spacing", '1', 0, 0, 1, "Side by side.", ARCADE_YESNO);
+    html += ArcadeOption(3, "Gap between rows", "Row Gap", '0', 0, 0, 1, "No stacks the rows edge to edge, with taller bricks where they fit, under an open strip the ball can get into.", ARCADE_YESNO);
+    html += ArcadeOption(4, "Space above bricks", "Space Above", 3, 0, 50, 1, "LEDs open above the top row when rows are stacked.");
+    html += ArcadeOption(5, "Most bricks per row", "Max Bricks", 0, 0, 100, 1, "0 uses each level's own.");
+    html += ArcadeOption(6, "Paddle width", "Paddle Width", 0, 0, 100, 1, "LEDs. 0 picks one.");
+    html += ArcadeOption(7, "Ball speed", "Ball Speed", 0.8, 0.1, 5, 0.1, "0.8 is normal.");
+    html += ArcadeOption(8, "Fastest ball", "Top Speed", 1.3, 1, 5, 0.1, "Each level is 10% faster (the paddle too), up to this many times level 1.");
+    html += ArcadeOption(9, "Paddle speed", "Paddle Speed", 1.4, 0.3, 3, 0.05, "How fast the paddle moves at level 1; it speeds up with the ball from there.");
+    html += ArcadeOption(10, "Capsule chance", "Capsule Chance", 20, 0, 100, 1, "Percent of broken bricks that drop a power-up capsule.");
+    html += ArcadeOption(11, "Final boss hits", "Boss Hits", 16, 0, 99, 1, "After the last level, a snowman throwing snowballs: the hits it takes to beat him. 0 leaves him out.");
+    html += ArcadeOption(12, "Playfield Width", "Playfield Width", 0, 0, 500, 1, "In LEDs. 0 fits the bricks.");
     return html;
 }
 

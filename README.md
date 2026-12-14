@@ -9,12 +9,17 @@ the games.
 
 ## Games
 
-| Game | Input used |
-|------|-----------|
-| **Tetris** | The four directional "Pressed" events. "Up" rotates the block. |
-| **Pong** | Both "Pressed" and "Released" for all four directions. Player one uses Up/Down, player two uses Left/Right. |
-| **Snake** | The four directional "Pressed" events. |
-| **Breakout** | Directional "Pressed"/"Released" events. |
+| Game | How it plays | Input used |
+|------|--------------|-----------|
+| **Tetris** | Falling blocks, with the next piece shown, levels that speed up, and held Left/Right/Down repeating. | Directions, "Pressed" and "Released". Up or A rotates, B rotates back, Down drops faster. |
+| **Pong** | Two paddles, first to 5. The ball speeds up as the game goes on. | "Pressed" and "Released" for the directions; which buttons move which paddle is the *Controls* option. |
+| **Snake** | Eat, grow, and don't hit the walls or yourself. A second player can join as a blue snake for a duel. | The four directions steer. A or B brings in the second snake, then B turns it left and A right. |
+| **Breakout** | Fifteen levels of bricks, some of them metal, with power-up capsules (wider paddle, sticky paddle, lasers, triple ball and more), three lives, and a snowman to beat at the end. | Left/Right, "Pressed" and "Released". A, B or Fire launches the ball and fires the lasers. |
+
+All four move by the clock rather than by the frame, so they play at the same speed on any
+model, and each one's size, speed and layout can be set in its options on the Arcade Games
+page (hover over an option for what it does). With no options set they size themselves to
+the model.
 
 ### Choosing, starting and pausing
 
