@@ -8,6 +8,7 @@
 #include <array>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <list>
 #include <map>
@@ -37,6 +38,9 @@ static const std::string TITLE_EFFECT = "ArcadeTitle";
 bool FPPArcadeGame::isRunning() {
     PixelOverlayModel *m = PixelOverlayManager::INSTANCE.getModel(modelName);
     if (m != nullptr) {
+        // Held while the effect is looked at: FPP deletes an effect that has
+        // finished under this lock, on its own thread.
+        std::unique_lock<std::recursive_mutex> lock(m->getRunningEffectMutex());
         // The title (GameTitleEffect) is one of ours too, but it isn't the
         // game being played: Select keeps stepping through titles over it.
         RunningEffect *re = m->getRunningEffect();
@@ -48,26 +52,45 @@ bool FPPArcadeGame::isRunning() {
     return false;
 }
 
-int FPPArcadeGame::findIntOption(const std::string &s, int def) {
-    const std::string v = findOption(s, "");
-    if (v.empty()) {
-        return def;
-    }
+int arcadeToInt(const std::string &v, int def) {
     try {
         return std::stoi(v);
     } catch (...) {
-        return def;   // blank or junk in the config must not throw out of a button press
+        return def;   // blank or junk in the config must not throw out of loading or a press
     }
+}
+float arcadeToFloat(const std::string &v, float def) {
+    try {
+        const float f = std::stof(v);
+        return std::isfinite(f) ? f : def;
+    } catch (...) {
+        return def;
+    }
+}
+
+int FPPArcadeGame::findIntOption(const std::string &s, int def) {
+    return arcadeToInt(findOption(s, ""), def);
+}
+float FPPArcadeGame::findFloatOption(const std::string &s, float def) {
+    return arcadeToFloat(findOption(s, ""), def);
 }
 
 bool FPPArcadeGame::takeExitRequest() {
     PixelOverlayModel *m = PixelOverlayManager::INSTANCE.getModel(modelName);
-    FPPArcadeGameEffect *effect = m ? dynamic_cast<FPPArcadeGameEffect *>(m->getRunningEffect()) : nullptr;
+    if (m == nullptr) {
+        return false;
+    }
+    std::unique_lock<std::recursive_mutex> lock(m->getRunningEffectMutex());
+    FPPArcadeGameEffect *effect = dynamic_cast<FPPArcadeGameEffect *>(m->getRunningEffect());
     return effect && effect->takeExit();
 }
 bool FPPArcadeGame::takeRestartRequest() {
     PixelOverlayModel *m = PixelOverlayManager::INSTANCE.getModel(modelName);
-    FPPArcadeGameEffect *effect = m ? dynamic_cast<FPPArcadeGameEffect *>(m->getRunningEffect()) : nullptr;
+    if (m == nullptr) {
+        return false;
+    }
+    std::unique_lock<std::recursive_mutex> lock(m->getRunningEffectMutex());
+    FPPArcadeGameEffect *effect = dynamic_cast<FPPArcadeGameEffect *>(m->getRunningEffect());
     return effect && effect->takeRestart();
 }
 
@@ -536,6 +559,7 @@ bool FPPArcadeGameEffect::menuButton(const std::string &button) {
         }
         return false;
     }
+    pauseTouched = std::chrono::steady_clock::now();   // someone's at the menu
     const bool isActivate = button == "A Button - Pressed" || button == "B Button - Pressed" ||
                             button == "Fire - Pressed" || button == "Fire" || button == "Fire Button - Pressed";
     if (isStart || isActivate) {
@@ -558,7 +582,28 @@ void FPPArcadeGameEffect::pause() {
     exitWanted.store(false);
     restartWanted.store(false);
     pauseMenu.reset();   // Resume selected
+    pauseTouched = std::chrono::steady_clock::now();
+    pauseTimedOut = false;
     paused = true;
+}
+
+int32_t FPPArcadeGameEffect::updatePaused() {
+    if (pauseTimedOut) {
+        // As ClearRunningEffect: the cleared frame has gone out, so let the
+        // model go. Returning 0 has FPP delete this effect.
+        model->setState(PixelOverlayState(PixelOverlayState::PixelState::Disabled));
+        return 0;
+    }
+    if (std::chrono::steady_clock::now() - pauseTouched >= std::chrono::milliseconds(PAUSE_TIMEOUT_MS)) {
+        LogInfo(VB_PLUGIN, "FPP Arcade: %s left paused, ending it\n", name().c_str());
+        model->clearOverlayBuffer();
+        model->flushOverlayBuffer();
+        pauseTimedOut = true;
+        return -1;
+    }
+    drawPauseMenu();
+    model->flushOverlayBuffer();
+    return 50;
 }
 
 void FPPArcadeGameEffect::resume() {
@@ -781,7 +826,11 @@ void arcadeShowTitle(FPPArcadeGame *game) {
 
 static bool titleShowing(FPPArcadeGame *game) {
     PixelOverlayModel *m = PixelOverlayManager::INSTANCE.getModel(game->getModelName());
-    RunningEffect *re = m ? m->getRunningEffect() : nullptr;
+    if (m == nullptr) {
+        return false;
+    }
+    std::unique_lock<std::recursive_mutex> lock(m->getRunningEffectMutex());
+    RunningEffect *re = m->getRunningEffect();
     return re && re->name() == TITLE_EFFECT;
 }
 

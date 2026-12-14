@@ -29,7 +29,8 @@ the model.
 - **Start**, or any other button, starts the game whose title is showing.
 - **Start** during a game pauses it and opens a menu: *Resume*, *Restart*, *Exit*. Up and Down
   move through it; Start or Fire picks. On a model too short for three lines it shows one
-  entry at a time.
+  entry at a time. A game left paused for a minute with nobody at the menu ends, so
+  an abandoned game doesn't hold the model.
 
 The titles and the menu fit the model: a name too wide for it scrolls past, and on a dense
 panel (128 x 64 and up) the letters are drawn two or three times the size.

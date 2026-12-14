@@ -58,7 +58,6 @@ public:
         }
         char buf[25];
         snprintf(buf, sizeof(buf), "%d:%d", p1Score, p2Score);
-        int len = strlen(buf);
         float scl = scale;
         
         while (((model->getHeight() / scl) < 40) && scl > 1) {
@@ -68,8 +67,11 @@ public:
             scl = 1;
         }
         
-        // Below the border, with a row clear of it.
-        outputString(buf, (model->getWidth()/2 - len*2) / scl, scl <= 1 ? 2 : 1, 128, 128, 128, scl);
+        // Below the border, with a row clear of it, and centred on the court:
+        // outputString() adds the court's offset, so measuring from the
+        // model's width put it right of centre on a court narrower than that.
+        const int iscl = std::max(1, (int)scl);
+        outputString(buf, centerTextX(buf, iscl), iscl <= 1 ? 2 : 1, 128, 128, 128, iscl);
         
         // The paddles stand one in from the border, on the court.
         for (int y = 0; y < racketSize; y++) {
@@ -86,9 +88,7 @@ public:
 
     virtual int32_t update() override {
         if (isPaused()) {
-            drawPauseMenu();
-            model->flushOverlayBuffer();
-            return 50;
+            return updatePaused();
         }
         double frameScalar = 1.0;
         if (GameOn) {
@@ -148,7 +148,9 @@ public:
         racketP1PosF += deltaP1;
         racketP2PosF += deltaP2;
         // Inside the border: rows 1 to rows - 2.
-        float maxPos = static_cast<float>(rows - 1 - racketSize);
+        // At least 1: a court too short for the paddle would otherwise give
+        // std::clamp a top below its bottom.
+        float maxPos = std::max(1.0f, static_cast<float>(rows - 1 - racketSize));
         racketP1PosF = std::clamp(racketP1PosF, 1.0f, maxPos);
         racketP2PosF = std::clamp(racketP2PosF, 1.0f, maxPos);
         racketP1Pos = static_cast<int>(std::round(racketP1PosF));
@@ -379,6 +381,8 @@ const std::string &FPPPong::getName() {
 void FPPPong::button(const std::string &button) {
     PixelOverlayModel *m = PixelOverlayManager::INSTANCE.getModel(modelName);
     if (m != nullptr) {
+        // Not while a frame is being drawn (see FPPArcadeGame::button).
+        std::unique_lock<std::recursive_mutex> lock(m->getRunningEffectMutex());
         PongEffect *effect = dynamic_cast<PongEffect*>(m->getRunningEffect());
         if (!effect) {
             if (findOption("overlay", "Overwrite") == "Transparent") {
@@ -386,10 +390,9 @@ void FPPPong::button(const std::string &button) {
             } else {
                 m->setState(PixelOverlayState(PixelOverlayState::PixelState::Enabled));
             }
-            int pixelScaling = std::stoi(findOption("Pixel Scaling", "1"));
-            int controls = std::stoi(findOption("Controls", "1"));
-            float top = 1.8f;
-            try { top = std::stof(findOption("Top Speed", "1.8")); } catch (...) {}
+            int pixelScaling = findIntOption("Pixel Scaling", 1);
+            int controls = findIntOption("Controls", 1);
+            float top = findFloatOption("Top Speed", 1.8f);
             effect = new PongEffect(pixelScaling, controls,
                                     findIntOption("Playfield Width", 0), findIntOption("Playfield Height", 0), m,
                                     top, (float)findIntOption("Speed Up", 90));

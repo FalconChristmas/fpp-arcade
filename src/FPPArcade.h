@@ -28,6 +28,12 @@ void arcadeShowTitle(FPPArcadeGame *game);
 // else goes to it. Also Restart and Exit from the pause menu.
 void arcadeButton(std::list<FPPArcadeGame *> &games, const std::string &button);
 
+// A number from an option's text: def if it is blank or not a number (and,
+// for a float, if it isn't finite). A setting cleared on the settings page is
+// saved as "", and that must not throw out of loading the games.
+int arcadeToInt(const std::string &v, int def);
+float arcadeToFloat(const std::string &v, float def);
+
 // The axes FPP Arcade Axis takes: Up -> Down, Left -> Right, Down -> Up, Right -> Left.
 extern std::vector<std::string> AXIS;
 
@@ -38,6 +44,12 @@ public:
     
     virtual const std::string &getName() = 0;
     
+    // Every game's button() takes its model's running-effect lock (after
+    // getModel(), which takes the overlay manager's models lock, so the order
+    // stays models -> effect) and holds it while it finds, creates or calls
+    // its effect. FPP holds the same lock around the effect's update(), so a
+    // press never runs while a frame is being drawn, and the effect can't be
+    // deleted while a press is reaching it.
     virtual void button(const std::string &button) {}
     virtual void axis(const std::string &axis, int value, const std::string &joystickName = "");
     // True for a game that tells controllers apart: axis() then adds "|name",
@@ -58,6 +70,7 @@ public:
     const std::string &getModelName() const { return modelName; }
     // An option as a whole number; def if it isn't set or isn't a number.
     int findIntOption(const std::string &s, int def);
+    float findFloatOption(const std::string &s, float def);
 
     int getIdx() const { return idx; };
     void setIdx(int i) { idx = i; }
@@ -80,8 +93,8 @@ public:
     // does nothing more with a press it returns true for: Start, which opens
     // the pause menu, and every press while the menu is up. Releases are
     // never the menu's, so a paddle let go of behind the menu still stops.
-    // update() draws the menu instead of the game while isPaused():
-    //     if (isPaused()) { drawPauseMenu(); model->flushOverlayBuffer(); return 100; }
+    // update() hands over to the menu while isPaused():
+    //     if (isPaused()) { return updatePaused(); }
     bool menuButton(const std::string &button);
     // The default for an effect with no buttons of its own.
     virtual void button(const std::string &button) { menuButton(button); }
@@ -138,7 +151,13 @@ public:
     // starts it afresh (as resume() does, so a pause isn't counted).
     double consumeElapsedMs(double fallbackMs, double maxClampMs = 250.0);
     void resetFrameTimer();
+    // A game left paused this long with nobody touching the menu ends, as
+    // if Exit were picked, so an abandoned game doesn't hold its model.
+    static constexpr int PAUSE_TIMEOUT_MS = 60000;
 protected:
+    // One frame while paused: draws the menu, or, once the menu has sat
+    // untouched for PAUSE_TIMEOUT_MS, clears the model and ends the effect.
+    int32_t updatePaused();
     void drawPauseMenu();
     virtual void handlePauseInput(const std::string &button);
 
@@ -146,6 +165,9 @@ protected:
     PauseMenu pauseMenu;
     std::atomic<bool> exitWanted{false};
     std::atomic<bool> restartWanted{false};
+    // When the menu was opened or last moved; updatePaused() times out from it.
+    std::chrono::steady_clock::time_point pauseTouched;
+    bool pauseTimedOut = false;
     std::chrono::steady_clock::time_point lastFrameTime = std::chrono::steady_clock::now();
     bool firstFrame = true;
 };

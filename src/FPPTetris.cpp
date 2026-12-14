@@ -468,9 +468,7 @@ public:
 
     virtual int32_t update() override {
         if (isPaused()) {
-            drawPauseMenu();
-            model->flushOverlayBuffer();
-            return 50;
+            return updatePaused();
         }
 
         if (!GameOn) {
@@ -692,6 +690,8 @@ const std::string &FPPTetris::getName() {
 void FPPTetris::button(const std::string &button) {
     PixelOverlayModel *m = PixelOverlayManager::INSTANCE.getModel(modelName);
     if (m != nullptr) {
+        // Not while a frame is being drawn (see FPPArcadeGame::button).
+        std::unique_lock<std::recursive_mutex> lock(m->getRunningEffectMutex());
         TetrisEffect *effect = dynamic_cast<TetrisEffect*>(m->getRunningEffect());
         if (!effect) {
             if (findOption("overlay", "Overwrite") == "Transparent") {

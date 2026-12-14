@@ -237,27 +237,28 @@ FPPBreakout::FPPBreakout(Json::Value &config)
             std::string name = opt["name"].asString();
             std::string value = opt["value"].asString();
             if (name == "Brick Width") {
-                brickPixelWidth = std::stoi(value);
+                brickPixelWidth = arcadeToInt(value, 0);
             } else if (name == "Brick Spacing") {
                 brickSpacing = (value == "1" || value == "true" || value == "True");
             } else if (name == "Max Bricks") {
-                maxBricksPerRow = std::stoi(value);
+                maxBricksPerRow = arcadeToInt(value, 0);
             } else if (name == "Paddle Width") {
-                paddleWidth = std::stoi(value);
+                paddleWidth = arcadeToInt(value, 0);
             } else if (name == "Ball Speed") {
-                ballSpeed = std::stof(value);
+                // At 0 or below a launched ball never reaches anything.
+                ballSpeed = std::clamp(arcadeToFloat(value, 0.8f), 0.1f, 5.0f);
             } else if (name == "Top Speed") {
-                topSpeed = std::clamp(std::stof(value), 1.0f, 5.0f);
+                topSpeed = std::clamp(arcadeToFloat(value, 1.3f), 1.0f, 5.0f);
             } else if (name == "Paddle Speed") {
-                paddleSpeed = std::clamp(std::stof(value), 0.3f, 3.0f);
+                paddleSpeed = std::clamp(arcadeToFloat(value, 1.4f), 0.3f, 3.0f);
             } else if (name == "Capsule Chance") {
-                capsuleChance = std::clamp(std::atoi(value.c_str()), 0, 100);
+                capsuleChance = std::clamp(arcadeToInt(value, 20), 0, 100);
             } else if (name == "Boss Hits") {
-                bossHits = std::clamp(std::atoi(value.c_str()), 0, 99);
+                bossHits = std::clamp(arcadeToInt(value, 16), 0, 99);
             } else if (name == "Row Gap") {
                 rowGaps = value != "0";
             } else if (name == "Space Above") {
-                topSpace = std::clamp(std::atoi(value.c_str()), 0, 50);
+                topSpace = std::clamp(arcadeToInt(value, 3), 0, 50);
             }
         }
     }
@@ -827,7 +828,7 @@ public:
 
                         if (shouldPerturb) {
                             // small random jitter to X direction in range [-0.15, 0.15]
-                            float jitter = 0.15f * ((static_cast<float>(std::rand()) / RAND_MAX) * 2.0f - 1.0f);
+                            float jitter = 0.15f * ((static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX)) * 2.0f - 1.0f);
                             ball.directionX += jitter;
                             // Keep the general vertical sign but renormalize
                             if (ball.directionY > 0) ball.directionY = std::fabs(ball.directionY);
@@ -1001,7 +1002,7 @@ public:
             // Never straight back the way it came: from the paddle's middle
             // the ball goes straight up, and it would bounce between his face
             // and a paddle that never moved. A little randomness, and an angle.
-            ball.directionX += 0.4f * ((float)std::rand() / RAND_MAX - 0.5f);
+            ball.directionX += 0.4f * ((float)std::rand() / (float)RAND_MAX - 0.5f);
             if (std::fabs(ball.directionX) < 0.3f) {
                 ball.directionX = ball.directionX < 0.0f ? -0.3f : 0.3f;
             }
@@ -1319,7 +1320,15 @@ public:
     float levelSpeed() const { return configuredBallSpeed * levelFactor(); }
 
     void setCapsuleChance(int pct) { capsuleChance = pct; }
-    void setBossHits(int n) { bossHits = n; }
+    // The snowman is SNOWMAN_W x SNOWMAN_H cells of the paddle's height with
+    // his hat against the top. A model without room for him and some open
+    // rows above the paddle leaves him out: the ball would only rattle
+    // between his base and the paddle.
+    void setBossHits(int n) {
+        const int sc = std::max(1, (int)paddle.height);
+        const bool fits = model->getWidth() >= SNOWMAN_W * sc && paddle.y - SNOWMAN_H * sc >= 6 * sc;
+        bossHits = fits ? n : 0;
+    }
     void setExtras(float top, float paddle) {
         topSpeed = std::max(1.0f, top);
         paddleSpeed = paddle;
@@ -1585,9 +1594,7 @@ public:
 
     virtual int32_t update() override {
         if (isPaused()) {
-            drawPauseMenu();
-            model->flushOverlayBuffer();
-            return 50;
+            return updatePaused();
         }
 
         if (!GameOn) {
@@ -1802,7 +1809,10 @@ public:
                 powerBallActive = false;
                 stickyActive = false;
                 laserActive = false;
+                // Slow ends with the rest: its timer is zeroed here, so
+                // updatePowerUpTimers() would never put the speed back.
                 slowTimerMs = 0.0;
+                ballSpeedMultiplier = levelSpeed();
                 expandTimerMs = 0.0;
                 breakTimerMs = 0.0;
                 stickyTimerMs = 0.0;
@@ -2008,6 +2018,8 @@ const std::string &FPPBreakout::getName() {
 void FPPBreakout::button(const std::string &button) {
     PixelOverlayModel *m = PixelOverlayManager::INSTANCE.getModel(modelName);
     if (m != nullptr) {
+        // Not while a frame is being drawn (see FPPArcadeGame::button).
+        std::unique_lock<std::recursive_mutex> lock(m->getRunningEffectMutex());
         BreakoutEffect *effect = dynamic_cast<BreakoutEffect*>(m->getRunningEffect());
         if (!effect) {
             if (findOption("overlay", "Overwrite") == "Transparent") {

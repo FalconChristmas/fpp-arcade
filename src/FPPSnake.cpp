@@ -204,9 +204,7 @@ public:
 
     virtual int32_t update() override {
         if (isPaused()) {
-            drawPauseMenu();
-            model->flushOverlayBuffer();
-            return timer;
+            return updatePaused();
         }
 
         if (!GameOn) {
@@ -362,6 +360,8 @@ const std::string &FPPSnake::getName() {
 void FPPSnake::button(const std::string &button) {
     PixelOverlayModel *m = PixelOverlayManager::INSTANCE.getModel(modelName);
     if (m != nullptr) {
+        // Not while a frame is being drawn (see FPPArcadeGame::button).
+        std::unique_lock<std::recursive_mutex> lock(m->getRunningEffectMutex());
         SnakeEffect *effect = dynamic_cast<SnakeEffect*>(m->getRunningEffect());
         if (!effect) {
             if (findOption("overlay", "Overwrite") == "Transparent") {
@@ -369,7 +369,7 @@ void FPPSnake::button(const std::string &button) {
             } else {
                 m->setState(PixelOverlayState(PixelOverlayState::PixelState::Enabled));
             }
-            int pixelScaling = std::stoi(findOption("Pixel Scaling", "1"));
+            int pixelScaling = findIntOption("Pixel Scaling", 1);
             effect = new SnakeEffect(pixelScaling,
                                      findIntOption("Playfield Width", 0), findIntOption("Playfield Height", 0), m);
             m->setRunningEffect(effect, 50);
