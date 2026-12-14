@@ -1,6 +1,7 @@
 #include <fpp-pch.h>
 
 #include "FPPPong.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
 
@@ -16,19 +17,24 @@ FPPPong::~FPPPong() {
 
 class PongEffect : public FPPArcadeGameEffect {
 public:
-    PongEffect(int sc, int c, PixelOverlayModel *m) : FPPArcadeGameEffect(m), controls(c) {
-        m->getSize(cols, rows);
-        scale = sc;
-        cols /= sc;
-        rows /= sc;
+    // top: the Top Speed setting, how many times its starting speed the ball
+    // gets to; rampSecs: Speed Up, the seconds of play it takes to get there.
+    PongEffect(int sc, int c, int pfw, int pfh, PixelOverlayModel *m, float top = 1.8f, float rampSecs = 90.0f)
+        : FPPArcadeGameEffect(m), controls(c),
+          topSpeed(std::clamp(top, 1.0f, 5.0f)), rampSecs(std::clamp(rampSecs, 5.0f, 1800.0f)) {
+        // 0/0 keeps the historical behaviour of playing across the whole panel;
+        // a configured size is centred on it.
+        setPlayfield(pfw, pfh, sc);
+        cols = pfW;
+        rows = pfH;
         
         racketSize = rows / 5;
         if (racketSize < 3) {
             racketSize = 3;
         }
         racketP1Pos = racketP2Pos = (rows - racketSize)/2;
-        offsetX = 0;
-        offsetY = 0;
+        racketP1PosF = static_cast<float>(racketP1Pos);
+        racketP2PosF = static_cast<float>(racketP2Pos);
         
         ballPosX = cols / 2;
         ballPosY = rows / 2;
@@ -39,6 +45,17 @@ public:
     
     void CopyToModel() {
         model->clearOverlayBuffer();
+        // The court's edge, dimly lit, so the walls the ball bounces off and
+        // the goal lines behind the paddles can be seen. Everything else is
+        // drawn over it.
+        for (int x = 0; x < cols; x++) {
+            outputPixel(x, 0, 35, 35, 70);
+            outputPixel(x, rows - 1, 35, 35, 70);
+        }
+        for (int y = 1; y < rows - 1; y++) {
+            outputPixel(0, y, 35, 35, 70);
+            outputPixel(cols - 1, y, 35, 35, 70);
+        }
         char buf[25];
         snprintf(buf, sizeof(buf), "%d:%d", p1Score, p2Score);
         int len = strlen(buf);
@@ -51,11 +68,13 @@ public:
             scl = 1;
         }
         
-        outputString(buf, (model->getWidth()/2 - len*2) / scl, 0, 128, 128, 128, scl);
+        // Below the border, with a row clear of it.
+        outputString(buf, (model->getWidth()/2 - len*2) / scl, scl <= 1 ? 2 : 1, 128, 128, 128, scl);
         
+        // The paddles stand one in from the border, on the court.
         for (int y = 0; y < racketSize; y++) {
-            outputPixel(0, racketP1Pos + y, 255, 255, 255);
-            outputPixel(cols-1, racketP2Pos + y, 255, 255, 255);
+            outputPixel(1, racketP1Pos + y, 255, 255, 255);
+            outputPixel(cols-2, racketP2Pos + y, 255, 255, 255);
         }
         outputPixel(ballPosX, ballPosY, 255, 255, 255);
         
@@ -69,11 +88,26 @@ public:
         if (isPaused()) {
             drawPauseMenu();
             model->flushOverlayBuffer();
-            return 100;
+            return 50;
+        }
+        double frameScalar = 1.0;
+        if (GameOn) {
+            double elapsedMs = consumeElapsedMs(static_cast<double>(timer));
+            if (elapsedMs <= 0.0) {
+                elapsedMs = static_cast<double>(timer);
+            }
+            frameScalar = std::clamp(elapsedMs / static_cast<double>(timer), 0.1, 5.0);
+            // The ball gets steadily faster over the game (points don't reset
+            // it), up to Top Speed after Speed Up seconds of play.
+            playSecs += (float)(elapsedMs / 1000.0);
+            ballSpeed = 1.0f + (topSpeed - 1.0f) * std::min(1.0f, playSecs / rampSecs);
+        } else {
+            // Ensure timer resets when restarting after game over.
+            resetFrameTimer();
         }
         if (GameOn) {
-            moveRackets();
-            moveBall();
+            moveRackets(frameScalar);
+            moveBall(frameScalar);
         }
         CopyToModel();
         if (!GameOn) {
@@ -89,8 +123,18 @@ public:
         }
         if (p1Score >= 5 || p2Score >= 5) {
             GameOn = false;
-            outputString("GAME", (cols-8)/ 2, rows/2-6);
-            outputString("OVER", (cols-8)/ 2, rows/2);
+            // Centred across the court, and below the score (rows 2 to 6)
+            // rather than on top of it. The old x of (cols - 8) / 2 assumed
+            // two-letter words and sat four columns right of centre.
+            int y0 = std::max(8, (rows - 11) / 2 + 1);
+            if (y0 + 11 > rows) {
+                // A court too short for the score and both words: the words
+                // alone, in the middle.
+                model->clearOverlayBuffer();
+                y0 = std::max(0, (rows - 11) / 2);
+            }
+            outputString("GAME", centerTextX("GAME"), y0);
+            outputString("OVER", centerTextX("OVER"), y0 + 6);
             model->flushOverlayBuffer();
             return 2000;
         }
@@ -98,78 +142,107 @@ public:
         return timer;
     }
     
-    void moveRackets() {
-        racketP1Pos += racketP1Speed;
-        if (racketP1Pos < 0) {
-            racketP1Pos = 0;
-        } else if ((racketP1Pos + racketSize) > rows) {
-            racketP1Pos = rows - racketSize;
-        }
-        racketP2Pos += racketP2Speed;
-        if (racketP2Pos < 0) {
-            racketP2Pos = 0;
-        } else if ((racketP2Pos + racketSize) > rows) {
-            racketP2Pos = rows - racketSize;
+    void moveRackets(double frameScalar) {
+        float deltaP1 = static_cast<float>(racketP1Speed * frameScalar);
+        float deltaP2 = static_cast<float>(racketP2Speed * frameScalar);
+        racketP1PosF += deltaP1;
+        racketP2PosF += deltaP2;
+        // Inside the border: rows 1 to rows - 2.
+        float maxPos = static_cast<float>(rows - 1 - racketSize);
+        racketP1PosF = std::clamp(racketP1PosF, 1.0f, maxPos);
+        racketP2PosF = std::clamp(racketP2PosF, 1.0f, maxPos);
+        racketP1Pos = static_cast<int>(std::round(racketP1PosF));
+        racketP2Pos = static_cast<int>(std::round(racketP2PosF));
+    }
+    // In steps of at most half an LED. A late frame moves the ball up to five
+    // times as far, and in one jump it could land behind the paddle - hit,
+    // and then scored in the same step: through the paddle.
+    void moveBall(double frameScalar) {
+        const double dist = std::fabs(ballSpeed * frameScalar);
+        const int steps = std::max(1, (int)std::ceil(dist / 0.5));
+        for (int i = 0; i < steps; ++i) {
+            if (stepBall(frameScalar / steps)) {
+                return;   // a point: it's back in the middle
+            }
         }
     }
-    void moveBall() {
-        ballPosX += ballDirX * ballSpeed;
-        ballPosY += ballDirY * ballSpeed;
+    // One step; true if someone scored.
+    bool stepBall(double frameScalar) {
+        ballPosX += ballDirX * ballSpeed * frameScalar;
+        ballPosY += ballDirY * ballSpeed * frameScalar;
         
+        // The court is inside the border: the paddles are in columns 1 and
+        // cols - 2, the ball bounces between rows 1 and rows - 2, and it
+        // scores when it reaches the border column behind a paddle.
         // hit by left racket?
-         if (ballPosX <= 1 &&
+         if (ballPosX <= 2 &&
              ballPosY <= (racketP1Pos + racketSize) &&
              ballPosY >= racketP1Pos) {
              // set fly direction depending on where it hit the racket
              // (t is 0.5 if hit at top, 0 at center, -0.5 at bottom)
              float t = ((ballPosY - racketP1Pos) / racketSize) - 0.5f;
+             if (ballDirX < 0) {
+             }
              ballDirX = std::fabs(ballDirX);
              ballDirY = t;
+             ballPosX = std::max(ballPosX, 2.0f);   // in front of the paddle, not behind it
          }
         
          // hit by right racket?
-         if (ballPosX >= (cols-2) &&
+         if (ballPosX >= (cols-3) &&
              ballPosY <= (racketP2Pos + racketSize) &&
              ballPosY >= racketP2Pos) {
              // set fly direction depending on where it hit the racket
              // (t is 0.5 if hit at top, 0 at center, -0.5 at bottom)
              float t = ((ballPosY - racketP2Pos) / racketSize) - 0.5f;
+             if (ballDirX > 0) {
+             }
              ballDirX = -std::fabs(ballDirX);
              ballDirY = t;
+             ballPosX = std::min(ballPosX, (float)(cols - 3));
          }
 
-         if (ballPosX < 0) {
+         if (ballPosX < 1) {
              //left wall
              ++p2Score;
              ballPosX = cols / 2;
              ballPosY = rows / 2;
              ballDirX = std::fabs(ballDirX);
              ballDirY = 0;
+             vec2_norm(ballDirX, ballDirY);
+             return true;
          }
 
          // hit right wall?
-         if (ballPosX >= cols) {
+         if (ballPosX >= cols - 1) {
              //right wall
              ++p1Score;
              ballPosX = cols / 2;
              ballPosY = rows / 2;
              ballDirX = -std::fabs(ballDirX);
              ballDirY = 0;
+             vec2_norm(ballDirX, ballDirY);
+             return true;
          }
 
-         if (ballPosY >= rows) {
+         if (ballPosY >= rows - 1) {
              //hit bottom
+             if (ballDirY > 0) {
+             }
              ballDirY = -std::fabs(ballDirY);
-             ballPosY = rows-1;
+             ballPosY = rows-2;
          }
-         if (ballPosY < 0) {
+         if (ballPosY < 1) {
              //hit top
+             if (ballDirY < 0) {
+             }
              ballDirY = std::fabs(ballDirY);
-             ballPosY = 0;
+             ballPosY = 1;
          }
 
          // make sure that length of dir stays at 1
          vec2_norm(ballDirX, ballDirY);
+         return false;
     }
     void vec2_norm(float& x, float &y) {
         // sets a vectors length to 1 (which means that x + y == 1)
@@ -182,29 +255,21 @@ public:
     }
     
     void button(const std::string &butt) override {
+        // With Controls 4, a direction from a joystick's axis comes with the
+        // joystick's name after a '|' (FPPArcadeGame::axis).
         std::string button = butt;
-        std::string joystickName = "";
-        size_t pos = butt.find('|');
-        if (pos != std::string::npos) {
-            button = butt.substr(0, pos);
-            joystickName = butt.substr(pos + 1);
+        std::string joystickName;
+        const size_t bar = butt.find('|');
+        if (bar != std::string::npos) {
+            button = butt.substr(0, bar);
+            joystickName = butt.substr(bar + 1);
         }
         // Start pauses, and the pause menu takes the presses while it's up.
         // Releases still reach the paddles, so one let go of behind the menu stops.
         if (GameOn && menuButton(button)) {
             return;
         }
-        if (controls == 4) {
-            if (joystickName.ends_with("2")) {
-                if (button == "Up - Pressed") { racketP2Speed = -1; }
-                else if (button == "Down - Pressed") { racketP2Speed = 1; }
-                else if (button == "Down - Released" || button == "Up - Released") { racketP2Speed = 0; }
-            } else {
-                if (button == "Up - Pressed") { racketP1Speed = -1; }
-                else if (button == "Down - Pressed") { racketP1Speed = 1; }
-                else if (button == "Down - Released" || button == "Up - Released") { racketP1Speed = 0; }
-            }
-        } else if (controls == 2) {
+        if (controls == 2) {
             if (button == "Up/Right - Pressed") {
                 racketP2Speed = -1;
             } else if (button == "Down/Right - Pressed") {
@@ -217,6 +282,30 @@ public:
                 racketP1Speed = 1;
             } else if (button == "Down/Left - Released" || button == "Up/Left - Released") {
                 racketP1Speed = 0;
+            }
+        } else if (controls == 4) {
+            // Two players. Up/Down is the first player's - or the second's,
+            // from a controller whose name ends in 2 - and B (up) and A (down)
+            // are the second's as well, so one pad between two people works
+            // too. A release only stops the paddle if it is that button's
+            // direction, so letting go of one while holding the other keeps
+            // it moving.
+            const bool second = joystickName.ends_with("2");
+            int &upDown = second ? racketP2Speed : racketP1Speed;
+            if (button == "B Button - Pressed") {
+                racketP2Speed = -1;
+            } else if (button == "A Button - Pressed") {
+                racketP2Speed = 1;
+            } else if ((button == "B Button - Released" && racketP2Speed < 0) ||
+                       (button == "A Button - Released" && racketP2Speed > 0)) {
+                racketP2Speed = 0;
+            } else if (button == "Up - Pressed") {
+                upDown = -1;
+            } else if (button == "Down - Pressed") {
+                upDown = 1;
+            } else if ((button == "Up - Released" && upDown < 0) ||
+                       (button == "Down - Released" && upDown > 0)) {
+                upDown = 0;
             }
         } else if (controls == 3) {
             if (button == "Right - Pressed") {
@@ -259,8 +348,10 @@ public:
     
     int racketSize = 1;
     int racketP1Pos;
+    float racketP1PosF = 0.0f;
     int racketP1Speed = 0;
     int racketP2Pos;
+    float racketP2PosF = 0.0f;
     int racketP2Speed = 0;
     
     float ballPosX = 0;
@@ -268,12 +359,15 @@ public:
     float ballDirX = 1;
     float ballDirY = 0;
     float ballSpeed = 1;
+    float topSpeed = 1.8f, rampSecs = 90.0f, playSecs = 0;
 
     
     bool GameOn = true;
     bool WaitingUntilOutput = false;
     
     long long timer = 50;
+
+
 };
 
 const std::string &FPPPong::getName() {
@@ -292,9 +386,14 @@ void FPPPong::button(const std::string &button) {
             } else {
                 m->setState(PixelOverlayState(PixelOverlayState::PixelState::Enabled));
             }
-            int controls = std::stoi(findOption("Controls", "1"));
             int pixelScaling = std::stoi(findOption("Pixel Scaling", "1"));
-            effect = new PongEffect(pixelScaling, controls, m);
+            int controls = std::stoi(findOption("Controls", "1"));
+            float top = 1.8f;
+            try { top = std::stof(findOption("Top Speed", "1.8")); } catch (...) {}
+            effect = new PongEffect(pixelScaling, controls,
+                                    findIntOption("Playfield Width", 0), findIntOption("Playfield Height", 0), m,
+                                    top, (float)findIntOption("Speed Up", 90));
+            // A direction press that starts a game also counts as a move.
             effect->button(button);
             m->setRunningEffect(effect, 50);
         } else {
