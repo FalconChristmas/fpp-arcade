@@ -47,6 +47,7 @@ extern "C" {
 #include "FPPPong.h"
 #include "FPPSnake.h"
 #include "FPPBreakout.h"
+#include "FPPSimpleGames.h"
 
 
 static std::vector<std::string> BUTTONS({
@@ -331,6 +332,15 @@ public:
         }
         if (game == "Breakout") {
             return new FPPBreakout(config);
+        }
+        if (game == "Stacker") {
+            return new FPPStacker(config);
+        }
+        if (game == "Flap") {
+            return new FPPFlap(config);
+        }
+        if (game == "Light Memory") {
+            return new FPPLightMemory(config);
         }
         return nullptr;
     }

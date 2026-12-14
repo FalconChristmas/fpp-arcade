@@ -15,8 +15,11 @@ the games.
 | **Pong** | Two paddles, first to 5. The ball speeds up as the game goes on. | "Pressed" and "Released" for the directions; which buttons move which paddle is the *Controls* option. |
 | **Snake** | Eat, grow, and don't hit the walls or yourself. A second player can join as a blue snake for a duel. | The four directions steer. A or B brings in the second snake, then B turns it left and A right. |
 | **Breakout** | Fifteen levels of bricks, some of them metal, with power-up capsules (wider paddle, sticky paddle, lasers, triple ball and more), three lives, and a snowman to beat at the end. | Left/Right, "Pressed" and "Released". A, B or Fire launches the ball and fires the lasers. |
+| **Stacker** | A row of blocks slides back and forth; drop it on the stack and whatever overhangs falls off. Each level is a taller, faster tower. Two players can race side by side. | Any direction, A, B or Fire drops the row. The other control (a direction, or A/B) at the start of a level makes it a race. |
+| **Flap** | Flap through the gaps in the pipes. A second player can join as a blue bird. | Up flaps the yellow bird; A or B the blue one. |
+| **Light Memory** | Watch the sequence of lit triangles, then repeat it. It grows by one each round. | The four directions, one per triangle. |
 
-All four move by the clock rather than by the frame, so they play at the same speed on any
+They all move by the clock rather than by the frame, so they play at the same speed on any
 model, and each one's size, speed and layout can be set in its options on the Arcade Games
 page, which explains each option under it. With no options set they size themselves to
 the model.

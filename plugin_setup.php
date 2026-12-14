@@ -118,6 +118,9 @@ var ARCADE_PS = { name: 'Pixel Scaling', label: 'Pixel scaling', type: 'number',
                   hint: 'Each game cell is this many LEDs square.' };
 var ARCADE_PW = { name: 'Playfield Width', label: 'Playfield width', type: 'number', def: 0, min: 0, max: 500, hint: 'In game cells. 0 fills the model.' };
 var ARCADE_PH = { name: 'Playfield Height', label: 'Playfield height', type: 'number', def: 0, min: 0, max: 500, hint: 'In game cells. 0 fills the model.' };
+// For the games drawn on a canvas (ArcadeCanvas.h): 0 picks a scale from the model's size.
+var ARCADE_PSA_HINT = 'How many LEDs each way a game pixel is, for a dense panel. 0 picks one: 1 on a model under 120 x 50, 2 on 128 x 64, 3 on 192 x 96.';
+var ARCADE_PSA = { name: 'Pixel Scaling', label: 'Pixel scaling', type: 'number', def: 0, min: 0, max: 20, hint: ARCADE_PSA_HINT };
 var ARCADE_YESNO = [['1', 'Yes'], ['0', 'No']];
 
 var ARCADE_GAMES = {
@@ -154,7 +157,13 @@ var ARCADE_GAMES = {
                     hint: 'Percent of broken bricks that drop a power-up capsule.' },
                   { name: 'Boss Hits', label: 'Final boss hits', type: 'number', def: 16, min: 0, max: 99,
                     hint: 'After the last level, a snowman throwing snowballs: the hits it takes to beat him. 0 leaves him out.' },
-                  { name: 'Playfield Width', label: 'Playfield width', type: 'number', def: 0, min: 0, max: 500, hint: 'In LEDs. 0 fits the bricks.' }] }
+                  { name: 'Playfield Width', label: 'Playfield width', type: 'number', def: 0, min: 0, max: 500, hint: 'In LEDs. 0 fits the bricks.' }] },
+    'Stacker': { about: 'Drop the sliding row onto the stack; the overhang falls off. Two players race side by side.',
+        controls: ['Directions or A/B drop', 'The other control at a level start: a race'], options: [ARCADE_PSA] },
+    'Flap': { about: 'Flap through the gaps in the pipes, one bird or two.', controls: ['Up: the yellow bird', 'A/B: the blue bird'],
+        options: [{ name: 'Pixel Scaling', label: 'Pixel scaling', type: 'number', def: 0, min: 0, max: 20,
+                    hint: ARCADE_PSA_HINT + ' At 2 or more the bird and pipes are drawn in finer detail, not just bigger.' }] },
+    'Light Memory': { about: 'Repeat the growing sequence of lit triangles.', controls: ['Directions, one per triangle'], options: [ARCADE_PSA] }
 };
 
 function arcadeEsc(s) { return $('<div>').text(String(s)).html().replace(/"/g, '&quot;'); }

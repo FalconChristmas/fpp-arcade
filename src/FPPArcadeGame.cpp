@@ -862,6 +862,9 @@ private:
         {"Pong", {"KEEP THE BALL", "IN PLAY", "FIRST TO 5 WINS"}},
         {"Snake", {"ARROWS: STEER", "A B: 2ND SNAKE"}},
         {"Breakout", {"ARROWS: MOVE", "A OR B: LAUNCH"}},
+        {"Stacker", {"ANY BUTTON:", "DROP THE ROW"}},
+        {"Flap", {"UP: FLAP", "A B: BLUE BIRD"}},
+        {"Light Memory", {"COPY THE LIGHTS", "ARROWS: PICK"}},
     };
 
     std::string title;
