@@ -1,6 +1,7 @@
 #include <fpp-pch.h>
 
 #include "FPPSnake.h"
+#include <algorithm>
 #include <array>
 #include <random>
 
@@ -17,14 +18,14 @@ FPPSnake::~FPPSnake() {
 
 class SnakeEffect : public FPPArcadeGameEffect {
 public:
-    SnakeEffect(int sc, PixelOverlayModel *m) : FPPArcadeGameEffect(m) {
-        m->getSize(cols, rows);
-        scale = sc;
-        cols /= sc;
-        rows /= sc;
-        
-        offsetX = 0;
-        offsetY = 0;
+    SnakeEffect(int sc, int pfw, int pfh, PixelOverlayModel *m)
+        : FPPArcadeGameEffect(m) {
+        // 0/0 keeps the historical behaviour of playing across the whole panel;
+        // a configured size is centred on it. The wall Snake draws at cols-1 /
+        // rows-1 is therefore the playfield edge, not the panel edge.
+        setPlayfield(pfw, pfh, sc);
+        cols = pfW;
+        rows = pfH;
         
         direction = 0;
         snake.push_back(std::pair<int, int>(cols / 2, rows / 2));
@@ -51,6 +52,11 @@ public:
                 }
             }
             for (auto &a : snake) {
+                if (a.first == x && a.second == y) {
+                    OK = false;
+                }
+            }
+            for (auto &a : snake2) {
                 if (a.first == x && a.second == y) {
                     OK = false;
                 }
@@ -83,6 +89,18 @@ public:
             }
             count++;
         }
+        // The blue snake: a bright cyan head on a blue body that fades along it.
+        count = 0;
+        size = snake2.size();
+        for (auto &a : snake2) {
+            if (count == 0) {
+                outputPixel(a.first, a.second, 120, 220, 255);
+            } else {
+                const int c = 50 + (size - count) * 200 / std::max(1, size);
+                outputPixel(a.first, a.second, 0, c / 3, c);
+            }
+            count++;
+        }
         for (int r = 0; r < rows; r++) {
             outputPixel(0, r, 128, 128, 128);
             outputPixel(cols-1, r, 128, 128, 128);
@@ -93,58 +111,106 @@ public:
         }
     }
     
-    void moveSnake() {
-        moved = direction;
-        int x = snake.front().first;
-        int y = snake.front().second;
-        switch (direction) {
-            case 0:
-                --x;
-                break;
-            case 1:
-                --y;
-                break;
-            case 2:
-                ++x;
-                break;
-            case 3:
-                ++y;
-                break;
+    using Cell = std::pair<int, int>;
+    static Cell ahead(Cell c, int dir) {
+        switch (dir) {
+            case 0: --c.first; break;
+            case 1: --c.second; break;
+            case 2: ++c.first; break;
+            case 3: ++c.second; break;
         }
-
-
-        bool foundFood = false;
-        for (auto &a : food) {
-            if (a.first == x && a.second == y) {
-                foundFood = true;
-            }
-        }
-        if (!foundFood) {
-            snake.pop_back();
-            for (auto &a : snake) {
-                if (a.first == x && a.second == y) {
-                    GameOn = false;
-                }
-            }
-        } else {
-            food.remove({x, y});
-            addFood();
-        }
-        snake.push_front({x, y});
-        if (x == 0 || y == 0 || x == (cols-1) || y == (rows-1)) {
-            //hit a wall
-            GameOn = false;
-        }
-        
+        return c;
     }
-    
+    bool isWall(const Cell &c) const { return c.first <= 0 || c.second <= 0 || c.first >= cols - 1 || c.second >= rows - 1; }
+    static bool contains(const std::list<Cell> &body, const Cell &c) {
+        return std::find(body.begin(), body.end(), c) != body.end();
+    }
+    bool isFood(const Cell &c) const { return contains(food, c); }
+
+    // One step. With two snakes both move at once, so meeting head on is a
+    // tie rather than a win for whichever happened to move first; the first
+    // to hit a wall, itself or the other ends the duel.
+    void moveSnake() {
+        const Cell h1 = ahead(snake.front(), direction);
+        const Cell h2 = duel ? ahead(snake2.front(), direction2) : Cell{-1, -1};
+        const bool ate1 = isFood(h1);
+        const bool ate2 = duel && h2 != h1 && isFood(h2);
+        // Tails move first (unless eating), so following a tail is safe.
+        if (!ate1) {
+            snake.pop_back();
+        }
+        if (duel && !ate2) {
+            snake2.pop_back();
+        }
+        const bool dead1 = isWall(h1) || contains(snake, h1) || (duel && (contains(snake2, h1) || h1 == h2));
+        const bool dead2 = duel && (isWall(h2) || contains(snake2, h2) || contains(snake, h2) || h1 == h2);
+        snake.push_front(h1);
+        if (duel) {
+            snake2.push_front(h2);
+        }
+        // The way each one went this step, and a second quick turn, held back
+        // for this step, now.
+        moved = direction;
+        moved2 = direction2;
+        if (queued >= 0 && queued != (moved + 2) % 4) {
+            direction = queued;
+        }
+        if (queued2 >= 0 && queued2 != (moved2 + 2) % 4) {
+            direction2 = queued2;
+        }
+        queued = queued2 = -1;
+        for (const Cell &h : {h1, h2}) {
+            if ((h == h1 && ate1) || (h == h2 && ate2)) {
+                food.remove(h);
+                addFood();
+                // Every tenth bite gets a fanfare, the only progress marker a
+                // game without levels has.
+                ++eaten;
+            }
+        }
+        if (dead1 || dead2) {
+            GameOn = false;
+            winner = dead1 && dead2 ? 0 : (dead2 ? 1 : 2);
+        }
+    }
+
+    // A or B mid-game: the blue snake joins, in whichever corner is clear,
+    // three long and heading away from the red one's head.
+    void joinBlue() {
+        struct Spot {
+            int x, y, dir;
+        };
+        const Spot spots[] = {{cols * 3 / 4, rows * 3 / 4, 0}, {cols / 4, rows / 4, 2},
+                              {cols * 3 / 4, rows / 4, 0}, {cols / 4, rows * 3 / 4, 2}};
+        const Cell red = snake.front();
+        for (const Spot &sp : spots) {
+            std::list<Cell> body;
+            for (int i = 0; i < 3; ++i) {
+                body.push_back({sp.x + (sp.dir == 0 ? i : -i), sp.y});   // the tail trails behind the way it's going
+            }
+            bool clear = std::abs(sp.x - red.first) + std::abs(sp.y - red.second) >= 6;
+            for (const Cell &c : body) {
+                clear = clear && !isWall(c) && !contains(snake, c) && !isFood(c) && !isWall(ahead(c, sp.dir));
+            }
+            if (clear) {
+                snake2 = body;
+                direction2 = moved2 = sp.dir;
+                queued2 = -1;
+                duel = true;
+                return;
+            }
+        }
+    }
+
     virtual int32_t update() override {
         if (isPaused()) {
             drawPauseMenu();
             model->flushOverlayBuffer();
-            return 100;
+            return timer;
         }
+
         if (!GameOn) {
+            resetFrameTimer();
             if (WaitingUntilOutput) {
                 model->setState(PixelOverlayState(PixelOverlayState::PixelState::Disabled));
                 return 0;
@@ -154,15 +220,51 @@ public:
             WaitingUntilOutput = true;
             return -1;
         }
-        moveSnake();
+        double elapsedMs = consumeElapsedMs(static_cast<double>(timer));
+        if (elapsedMs <= 0.0) {
+            elapsedMs = static_cast<double>(timer);
+        }
+        double maxCatchup = static_cast<double>(timer) * 3.0;
+        moveAccumulatorMs = std::min(moveAccumulatorMs + elapsedMs, maxCatchup);
+        while (moveAccumulatorMs >= static_cast<double>(timer) && GameOn) {
+            moveSnake();
+            moveAccumulatorMs -= static_cast<double>(timer);
+        }
         CopyToModel();
         if (!GameOn) {
-            GameOn = false;
-            outputString("GAME", cols/ 2 - 8, rows/2-9);
-            outputString("OVER", cols/ 2 - 8, rows/2-3);
+            moveAccumulatorMs = 0.0;
             char buf[25];
             snprintf(buf, sizeof(buf), "%u", (uint32_t)snake.size());
-            outputString(buf, (cols)/ 2 - 4, rows/2+3);
+            // A duel says who won, and both lengths.
+            std::string line1 = "GAME", line2 = "OVER";
+            if (duel) {
+                line1 = winner == 0 ? "TIE" : (winner == 1 ? "RED" : "BLUE");
+                line2 = winner == 0 ? "GAME" : "WINS";
+                snprintf(buf, sizeof(buf), "%u:%u", (uint32_t)snake.size(), (uint32_t)snake2.size());
+            }
+            // Centred in the playfield, so fit it to the playfield's width.
+            const int scl = fitTextScale({line1, line2, buf}, scale == 0 ? 1 : scale,
+                                         pfW > 0 ? pfW * std::max(1, scale) : 0);
+            // Lay GAME / OVER / score out as one block and centre it, clamped
+            // into the playfield. The old fixed rows/2-9 offset assumed a tall
+            // field and put GAME above the top wall as soon as the playfield was
+            // shorter than about 19 rows.
+            const int glyphH = 5;
+            // Fit what the playfield can actually hold, a row between the
+            // lines: three want 17 rows, and a shorter field drops the score,
+            // then OVER, rather than drawing outside the playfield.
+            const int lineH  = glyphH + 1;
+            const int lines  = rows >= lineH * 2 + glyphH ? 3 : (rows >= lineH + glyphH ? 2 : 1);
+            const int blockH = lineH * (lines - 1) + glyphH;
+            const int y0     = std::max(0, (rows - blockH) / 2);
+            outputString(line1, centerTextX(line1, scl), y0, 255, 255, 255, scl);
+            if (lines >= 2) {
+                outputString(line2, centerTextX(line2, scl), y0 + lineH, 255, 255, 255, scl);
+            }
+            if (lines >= 3) {
+                outputString(buf, centerTextX(buf, scl), y0 + lineH * 2, 255, 255, 255, scl);
+            }
+            resetFrameTimer();
             model->flushOverlayBuffer();
             return 2000;
         }
@@ -171,45 +273,85 @@ public:
     }
     
     
-    void button(const std::string &butt) override {
-        std::string button = butt;
-        size_t pos = butt.find('|');
-        if (pos != std::string::npos) {
-            button = butt.substr(0, pos);
-        }
+    void button(const std::string &button) override {
         // Start pauses, and the pause menu takes the presses while it's up.
         if (GameOn && (menuButton(button) || isPaused())) {
             return;
         }
-        int d = -1;
-        if (button == "Left - Pressed") {
-            d = 0;
-        } else if (button == "Right - Pressed") {
-            d = 2;
-        } else if (button == "Up - Pressed") {
-            d = 1;
-        } else if (button == "Down - Pressed") {
-            d = 3;
+
+        // A and B are the blue snake's: the first press brings it in, then B
+        // turns it left and A right - two buttons can't give four directions,
+        // but they can steer, the way light cycles do.
+        if (GameOn && (button == "A Button - Pressed" || button == "B Button - Pressed")) {
+            if (!duel) {
+                joinBlue();
+            } else {
+                // Turns are from the way it last moved: two quick presses
+                // before it steps would otherwise turn it back into itself.
+                // The second waits for the next step.
+                const int turn = button == "A Button - Pressed" ? 1 : 3;
+                if (direction2 == moved2) {
+                    direction2 = (moved2 + turn) % 4;
+                } else {
+                    queued2 = (direction2 + turn) % 4;
+                }
+            }
+            return;
         }
-        // Never straight back into the neck: judged against the way the
-        // snake last moved, so two quick presses can't turn it around either.
-        if (d != -1 && d != (moved + 2) % 4) {
-            direction = d;
+        int want = -1;
+        if (button == "Left - Pressed") {
+            want = 0;
+        } else if (button == "Up - Pressed") {
+            want = 1;
+        } else if (button == "Right - Pressed") {
+            want = 2;
+        } else if (button == "Down - Pressed") {
+            want = 3;
+        }
+        if (want < 0) {
+            return;
+        }
+        // Against the way it last moved, not the last press: heading right, a
+        // quick Up then Left before it steps used to turn it back into its
+        // own neck. A second turn in the same step waits for the next one.
+        bool turned = false;
+        if (direction == moved) {
+            if (want != moved && want != (moved + 2) % 4) {
+                direction = want;
+                turned = true;
+            }
+        } else if (want != direction && want != (direction + 2) % 4) {
+            queued = want;
+            turned = true;
+        }
+        if (GameOn && turned) {
+            // Quiet: turns are frequent, and the bites should stand out.
         }
     }
     
     
+
     std::list<std::pair<int, int>> food;
     std::list<std::pair<int, int>> snake;
-    int direction = 0;
-    int moved = 0;  // the direction of the last step taken
+    int direction = 0;   // 0 left, 1 up, 2 right, 3 down
+    int moved = 0;       // the way it went on its last step
+    int queued = -1;     // a second turn pressed before that step, or -1
+    // The blue snake, once A or B brings it in, and the duel's result:
+    // 0 a tie, 1 red won, 2 blue won.
+    bool duel = false;
+    std::list<std::pair<int, int>> snake2;
+    int direction2 = 0, moved2 = 0, queued2 = -1, winner = 0;
 
     int rows = 20;
     int cols = 20;
-    
+    double moveAccumulatorMs = 0.0;
+
     bool GameOn = true;
     bool WaitingUntilOutput = false;
     long long timer = 100;
+    int eaten = 0;
+
+    
 };
 const std::string &FPPSnake::getName() {
     static const std::string name = "Snake";
@@ -228,7 +370,8 @@ void FPPSnake::button(const std::string &button) {
                 m->setState(PixelOverlayState(PixelOverlayState::PixelState::Enabled));
             }
             int pixelScaling = std::stoi(findOption("Pixel Scaling", "1"));
-            effect = new SnakeEffect(pixelScaling, m);
+            effect = new SnakeEffect(pixelScaling,
+                                     findIntOption("Playfield Width", 0), findIntOption("Playfield Height", 0), m);
             m->setRunningEffect(effect, 50);
         } else {
             effect->button(button);
