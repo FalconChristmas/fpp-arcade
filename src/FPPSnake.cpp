@@ -139,6 +139,11 @@ public:
     }
     
     virtual int32_t update() override {
+        if (isPaused()) {
+            drawPauseMenu();
+            model->flushOverlayBuffer();
+            return 100;
+        }
         if (!GameOn) {
             if (WaitingUntilOutput) {
                 model->setState(PixelOverlayState(PixelOverlayState::PixelState::Disabled));
@@ -166,11 +171,15 @@ public:
     }
     
     
-    void button(const std::string &butt) {
+    void button(const std::string &butt) override {
         std::string button = butt;
         size_t pos = butt.find('|');
         if (pos != std::string::npos) {
             button = butt.substr(0, pos);
+        }
+        // Start pauses, and the pause menu takes the presses while it's up.
+        if (GameOn && (menuButton(button) || isPaused())) {
+            return;
         }
         int d = -1;
         if (button == "Left - Pressed") {

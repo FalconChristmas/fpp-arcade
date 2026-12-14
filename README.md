@@ -16,6 +16,19 @@ the games.
 | **Snake** | The four directional "Pressed" events. |
 | **Breakout** | Directional "Pressed"/"Released" events. |
 
+### Choosing, starting and pausing
+
+- **Select** steps to the model's next game and shows its name on the model, followed by
+  *PRESS START* and a line or two on how it's played. A title nobody acts on clears after ten
+  seconds. **FPP Arcade Select Game** shows the title of the game it selects in the same way.
+- **Start**, or any other button, starts the game whose title is showing.
+- **Start** during a game pauses it and opens a menu: *Resume*, *Restart*, *Exit*. Up and Down
+  move through it; Start or Fire picks. On a model too short for three lines it shows one
+  entry at a time.
+
+The titles and the menu fit the model: a name too wide for it scrolls past, and on a dense
+panel (128 x 64 and up) the letters are drawn two or three times the size.
+
 ## Installation
 
 Install from **Content Setup → Plugins** in the FPP web UI, then restart FPPD.

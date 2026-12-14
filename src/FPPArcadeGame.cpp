@@ -4,7 +4,12 @@
 // they draw with. FPPArcade.cpp is the plugin: the commands, the web API and
 // the controllers.
 
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <chrono>
 #include <cstring>
+#include <list>
 #include <map>
 #include <mutex>
 #include <string>
@@ -27,15 +32,31 @@ FPPArcadeGame::FPPArcadeGame(Json::Value &c) : modelName(c["model"].asString()),
     lastValues[0] = 0; lastValues[1] = 0;
 }
 
+static const std::string TITLE_EFFECT = "ArcadeTitle";
+
 bool FPPArcadeGame::isRunning() {
     PixelOverlayModel *m = PixelOverlayManager::INSTANCE.getModel(modelName);
     if (m != nullptr) {
-        FPPArcadeGameEffect *effect = dynamic_cast<FPPArcadeGameEffect*>(m->getRunningEffect());
-        if (effect) {
+        // The title (GameTitleEffect) is one of ours too, but it isn't the
+        // game being played: Select keeps stepping through titles over it.
+        RunningEffect *re = m->getRunningEffect();
+        FPPArcadeGameEffect *effect = dynamic_cast<FPPArcadeGameEffect*>(re);
+        if (effect && re->name() != TITLE_EFFECT) {
             return true;
         }
     }
     return false;
+}
+
+bool FPPArcadeGame::takeExitRequest() {
+    PixelOverlayModel *m = PixelOverlayManager::INSTANCE.getModel(modelName);
+    FPPArcadeGameEffect *effect = m ? dynamic_cast<FPPArcadeGameEffect *>(m->getRunningEffect()) : nullptr;
+    return effect && effect->takeExit();
+}
+bool FPPArcadeGame::takeRestartRequest() {
+    PixelOverlayModel *m = PixelOverlayManager::INSTANCE.getModel(modelName);
+    FPPArcadeGameEffect *effect = m ? dynamic_cast<FPPArcadeGameEffect *>(m->getRunningEffect()) : nullptr;
+    return effect && effect->takeRestart();
 }
 
 class ClearRunningEffect : public RunningEffect {
@@ -159,15 +180,29 @@ static const std::map<uint8_t, std::vector<uint8_t>> LETTERS = {
     {'A', {1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 0, 1}},
     {'M', {1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1}},
     {'E', {1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1}},
+    {'F', {1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 1, 0, 0}},
     {'O', {1, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1}},
     {'V', {1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 0}},
     {'R', {1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1}},
+    {'T', {1, 1, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0}},
+    {'S', {1, 1, 1, 1, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 1}},
+    {'P', {1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, 1, 0, 0}},
+    {'B', {1, 1, 1, 1, 0, 1, 1, 1, 0, 1, 0, 1, 1, 1, 1}},
+    {'K', {1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1}},
+    {'L', {1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 1}},
+    {'C', {0, 1, 1, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 1}},
+    {'D', {1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 0}},
+    {'J', {0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 1, 1}},
+    {'Q', {0, 1, 0, 1, 0, 1, 1, 0, 1, 1, 1, 0, 0, 1, 1}},
+    {'X', {1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 0, 1}},
+    {'Z', {1, 1, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1}},
+    {'H', {1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 0, 1}},
 
     {'Y', {1, 0, 1, 1, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0}},
     {'U', {1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1}},
     {'W', {1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1}},
     {'I', {0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0}},
-    {'N', {1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1}},
+    {'N', {1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1}},   // an arch: solid, it read as a thick H
 
     
     {'0', {1, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1}},
@@ -178,15 +213,67 @@ static const std::map<uint8_t, std::vector<uint8_t>> LETTERS = {
     {'5', {1, 1, 1, 1, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 1}},
     {'6', {1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 1, 1, 1, 1}},
     {'7', {1, 1, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1}},
-    {'8', {1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 1}},
+    {'8', {1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1}},
     {'9', {1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 0, 1, 0, 0, 1}},
 
-    {':', {0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0}}
+    {':', {0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0}},
+    {'!', {0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0}},
+    {'.', {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0}},
+    {',', {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0}},
+    {'-', {0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0}},
+    {'\'', {0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}}
 };
+
+// Letters drawn twice the size or more have room for more detail than the 3x5
+// grid: these are 6x10 versions, scaled from there instead. Only the letters
+// that need it; the rest are the 3x5 ones scaled up. One may be 7 wide (W),
+// running one LED into the gap before the next letter.
+static const std::map<char, std::array<const char *, 10>> LETTERS_2X = {
+    // N with its diagonal stepping down through the middle
+    {'N', {"XX..XX", "XX..XX", "XXX.XX", "XXXXXX", "XXXXXX", "XXXXXX", "XXXXXX", "XX.XXX", "XX..XX", "XX..XX"}},
+    // D with rounded corners
+    {'D', {"XXXX..", "XXXXX.", "XX..XX", "XX..XX", "XX..XX", "XX..XX", "XX..XX", "XX..XX", "XXXXX.", "XXXX.."}},
+    // W with a centre stroke, seven wide so the stroke can be one LED
+    {'W', {"XX...XX", "XX...XX", "XX...XX", "XX...XX", "XX.X.XX", "XXXXXXX", "XXXXXXX", "XXX.XXX", "XX...XX", "XX...XX"}},
+    // G with a bar in from the right: without one it read as a C
+    {'G', {"XXXXXX", "XXXXXX", "XX....", "XX....", "XX.XXX", "XX.XXX", "XX..XX", "XX..XX", "XXXXXX", "XXXXXX"}},
+    // V tapering over its lower half rather than two bars and a point
+    {'V', {"XX..XX", "XX..XX", "XX..XX", "XX..XX", "XX..XX", "XX..XX", ".XXXX.", ".XXXX.", "..XX..", "..XX.."}},
+};
+
+bool arcadeGlyphScaled(char c, int px, int py, int scl) {
+    if (scl >= 2) {
+        auto it = LETTERS_2X.find(c);
+        if (it != LETTERS_2X.end()) {
+            const int hx = px * 2 / scl, hy = py * 2 / scl;
+            return hx >= 0 && hy >= 0 && hy < 10 && hx < (int)strlen(it->second[hy]) && it->second[hy][hx] == 'X';
+        }
+    }
+    return scl >= 1 && px < 3 * scl && arcadeGlyph(c, px / scl, py / scl);
+}
+
+int arcadeGlyphWidth(char c, int scl) {
+    if (scl >= 2) {
+        auto it = LETTERS_2X.find(c);
+        if (it != LETTERS_2X.end()) {
+            return (int)strlen(it->second[0]) * scl / 2;
+        }
+    }
+    return 3 * scl;
+}
+
+bool arcadeGlyph(char c, int x, int y) {
+    if (x < 0 || x > 2 || y < 0 || y > 4) {
+        return false;
+    }
+    auto it = LETTERS.find((uint8_t)c);
+    return it != LETTERS.end() && it->second.size() == 15 && it->second[y * 3 + x];
+}
 
 class Letter {
 public:
     Letter(int l) {
+        data.assign(15, 0);
         set(l);
     }
     
@@ -201,6 +288,9 @@ private:
         auto it = LETTERS.find(l);
         if (it != LETTERS.end()) {
             data = it->second;
+        }
+        if (data.size() != 15) {
+            data.assign(15, 0);
         }
     }
     
@@ -225,6 +315,22 @@ void FPPArcadeGameEffect::outputPixel(int x, int y, int r, int g, int b, int scl
     }
 }
 void FPPArcadeGameEffect::outputLetter(int x, int y, char l, int r, int g, int b, int scl) {
+    if (scl == -1) {
+        scl = scale;
+    }
+    if (scl >= 2) {
+        // Panel pixel by panel pixel, so the larger letters get their detail.
+        const int x0 = x * scl + offsetX, y0 = y * scl + offsetY;
+        const int w = arcadeGlyphWidth(l, scl);
+        for (int py = 0; py < 5 * scl; py++) {
+            for (int px = 0; px < w; px++) {
+                if (arcadeGlyphScaled(l, px, py, scl)) {
+                    model->setOverlayPixelValue(x0 + px, y0 + py, r, g, b);
+                }
+            }
+        }
+        return;
+    }
     Letter letter(l);
     for (int nx = 0; nx < 3; nx++) {
         for (int ny = 0; ny < 5; ny++) {
@@ -238,5 +344,431 @@ void FPPArcadeGameEffect::outputString(const std::string &s, int x, int y, int r
     for (auto ch : s) {
         outputLetter(x, y, ch, r, g, b, scl);
         x += 4;
+    }
+}
+
+int FPPArcadeGameEffect::fitTextScale(const std::vector<std::string> &lines, int want, int widthPx) const {
+    if (widthPx <= 0) {
+        widthPx = model->getWidth();
+    }
+    size_t longest = 1;
+    for (const auto &l : lines) {
+        longest = std::max(longest, l.size());
+    }
+    // Letters are 3 pixels wide with a 1 pixel gap, and no gap after the last.
+    const int textW = (int)longest * 4 - 1;
+    return std::max(1, std::min(want, widthPx / textW));
+}
+
+FPPArcadeGameEffect::PanelTransform::PanelTransform(FPPArcadeGameEffect *eff)
+    : e(eff), s(eff->scale), ox(eff->offsetX), oy(eff->offsetY), w(eff->pfW) {
+    e->scale = 1;
+    e->offsetX = 0;
+    e->offsetY = 0;
+    e->pfW = e->model->getWidth();
+}
+FPPArcadeGameEffect::PanelTransform::~PanelTransform() {
+    e->scale = s;
+    e->offsetX = ox;
+    e->offsetY = oy;
+    e->pfW = w;
+}
+
+void FPPArcadeGameEffect::drawUnderline(int x, int y, int length, int r, int g, int b, int scl) {
+    if (scl == -1) {
+        scl = scale;
+    }
+    // Letters are 5 rows tall (logical). Draw the underline on the row immediately
+    // below the letters so it doesn't overlap the characters.
+    const int letterHeight = 5;
+    for (int i = 0; i < length * 4; i++) {
+        outputPixel(x + i, y + letterHeight, r, g, b, scl);
+    }
+}
+
+int FPPArcadeGameEffect::centerTextX(const std::string &s, int scl) {
+    if (scl == -1) {
+        scl = scale == 0 ? 1 : scale;
+    }
+    // Centre within the playfield, not the panel. The returned x is a playfield
+    // coordinate that outputPixel() then shifts by offsetX, so measuring against
+    // the model here would add the centring offset twice and push text off to
+    // one side whenever the playfield is smaller than the matrix.
+    // pfW counts cells at `scale`, but the caller centres in units of `scl`
+    // (the pause menu, for instance, draws at its own scale). Convert through
+    // pixels so the two never disagree.
+    const int pixelsWide = pfW > 0 ? (pfW * std::max(1, scale)) : model->getWidth();
+    int gridWidth = std::max(1, pixelsWide / scl);
+    int textWidth = static_cast<int>(s.size()) * 4;
+    int x = (gridWidth - textWidth) / 2;
+    if (x < 0) {
+        x = 0;
+    }
+    return x;
+}
+
+// Both ways of choosing a pause-menu entry (Start, or A/B/Fire) land here.
+void FPPArcadeGameEffect::activatePauseSelection() {
+    switch (pauseMenu.getSelectedOption()) {
+    case PauseMenuOption::Exit:
+        // Only a flag here: the plugin stops the game once this press has
+        // been handled (FPPArcadeGame::takeExitRequest), never from inside
+        // the game's own button(). The menu stays up until then.
+        exitWanted.store(true);
+        break;
+    case PauseMenuOption::Restart:
+        restart();
+        break;
+    default:
+        resume();
+        break;
+    }
+}
+
+void FPPArcadeGameEffect::drawPauseMenu() {
+    static const char *const ITEMS[] = {"RESUME", "RESTART", "EXIT"};   // as in PauseMenuOption
+    constexpr int N = 3;
+    // As big as fits: RESTART across, and the three lines with a row between
+    // them (17 rows of letter pixels) down.
+    const int scl = fitTextScale({ITEMS[0], ITEMS[1], ITEMS[2]}, std::max(1, model->getHeight() / 17));
+
+    // Darken what the game last drew. It isn't redrawn while paused, so over
+    // a few frames it fades to black behind the menu.
+    for (int y = 0; y < model->getHeight(); y++) {
+        for (int x = 0; x < model->getWidth(); x++) {
+            int r, g, b;
+            model->getOverlayPixelValue(x, y, r, g, b);
+            model->setOverlayPixelValue(x, y, r / 3, g / 3, b / 3);
+        }
+    }
+
+    // The menu covers the whole model, so it centres on that and not on the
+    // game's playfield.
+    PanelTransform pt(this);
+    const int letterHeight = 5;
+    const int gridRows = std::max(1, model->getHeight() / scl);
+    const int selected = (int)pauseMenu.getSelectedOption();
+    if (gridRows < N * letterHeight + (N - 1)) {
+        // Too short for three lines (16 rows): the selected entry alone,
+        // which Up and Down change.
+        const std::string text = ITEMS[selected];
+        outputString(text, centerTextX(text, scl), std::max(0, (gridRows - letterHeight) / 2), 255, 255, 255, scl);
+        return;
+    }
+    // The entries, 5 rows of letters each with a gap between them: two rows
+    // where there's room, one where there isn't.
+    const int spacing = std::clamp((gridRows - N * letterHeight) / (N - 1), 1, 2);
+    const int top = std::max(0, (gridRows - (N * letterHeight + (N - 1) * spacing)) / 2);
+    for (int i = 0; i < N; ++i) {
+        const std::string text = ITEMS[i];
+        const int y = top + i * (letterHeight + spacing);
+        outputString(text, centerTextX(text, scl), y, 255, 255, 255, scl);
+        if (i == selected) {
+            // The underline, on the row just beneath the letters.
+            drawUnderline(centerTextX(text, scl), y, (int)text.length(), 255, 255, 255, scl);
+        }
+    }
+}
+
+bool FPPArcadeGameEffect::menuButton(const std::string &button) {
+    if (button.find(" - Pressed") == std::string::npos && button != "Start" && button != "Fire") {
+        return false;
+    }
+    const bool isStart = button == "Start - Pressed" || button == "Start";
+    if (!paused) {
+        // The press that created a game is passed on to it by some games
+        // before it is on the model: that Start began the game, so it
+        // doesn't also pause it.
+        if (isStart && model->getRunningEffect() == this) {
+            pause();
+            return true;
+        }
+        return false;
+    }
+    const bool isActivate = button == "A Button - Pressed" || button == "B Button - Pressed" ||
+                            button == "Fire - Pressed" || button == "Fire" || button == "Fire Button - Pressed";
+    if (isStart || isActivate) {
+        activatePauseSelection();
+    } else {
+        handlePauseInput(button);
+    }
+    return true;
+}
+
+void FPPArcadeGameEffect::handlePauseInput(const std::string &button) {
+    if (button == "Up - Pressed" || button == "Left - Pressed") {
+        pauseMenu.moveUp();
+    } else if (button == "Down - Pressed" || button == "Right - Pressed") {
+        pauseMenu.moveDown();
+    }
+}
+
+void FPPArcadeGameEffect::pause() {
+    exitWanted.store(false);
+    restartWanted.store(false);
+    pauseMenu.reset();   // Resume selected
+    paused = true;
+}
+
+void FPPArcadeGameEffect::resume() {
+    paused = false;
+}
+
+void FPPArcadeGameEffect::restart() {
+    // The menu stays up until the plugin has replaced this effect.
+    restartWanted.store(true);
+}
+
+class GameTitleEffect : public FPPArcadeGameEffect {
+public:
+    GameTitleEffect(PixelOverlayModel *m, const std::string &titleText)
+        : FPPArcadeGameEffect(m), title(titleText), gameName(titleText) {
+        std::string upper;
+        upper.reserve(title.size());
+        for (char ch : title) {
+            upper.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(ch))));
+        }
+        title.swap(upper);
+        shownAt = std::chrono::steady_clock::now();
+    }
+
+    const std::string &name() const override {
+        return TITLE_EFFECT;
+    }
+
+    // A title nobody starts or changes clears after TIMEOUT_MS, handing the
+    // model back to what was there before.
+    static constexpr int TIMEOUT_MS = 10000;
+
+    int32_t update() override {
+        if (clearing) {
+            model->setState(PixelOverlayState(PixelOverlayState::PixelState::Disabled));
+            return 0;
+        }
+        if (std::chrono::steady_clock::now() - shownAt >= std::chrono::milliseconds(TIMEOUT_MS)) {
+            model->clearOverlayBuffer();
+            model->flushOverlayBuffer();
+            clearing = true;
+            return -1;
+        }
+        model->clearOverlayBuffer();
+        // The title, then how to start, then the game's controls, then the
+        // title again until it times out.
+        const auto shown = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - shownAt).count();
+        bool drawn = false;
+        if (shown >= 3000 && shown < 5500) {
+            drawn = drawPage({"PRESS START", "SELECT: NEXT"}, 255, 220, 0) || drawPage({"PRESS START"}, 255, 220, 0);
+        } else if (shown >= 5500 && shown < 9000) {
+            auto it = HOW_TO.find(gameName);
+            drawn = it != HOW_TO.end() && drawPage(it->second, 120, 200, 255);
+        }
+        if (!drawn) {
+            drawTitle();
+        }
+        model->flushOverlayBuffer();
+        return scrolling ? 50 : 100;
+    }
+
+private:
+    // How big the title pages' letters are: the 3x5 ones, which on a panel
+    // of 128 x 64 or more are a line of specks from across the yard, so
+    // there they're drawn at 2, 3... times the size. 1 on anything under
+    // 120 x 50.
+    int textScale() const {
+        return std::max(1, std::min(model->getWidth() / 60, model->getHeight() / 25));
+    }
+
+    void drawTitle() {
+        const int scl = textScale();
+        const int rows = model->getHeight() / scl;
+        const int gridW = std::max(1, model->getWidth() / scl);
+        // A title wider than the model goes one word per line, so "ASTEROID
+        // ORBIT" still reads on a 30-wide half of the matrix.
+        std::vector<std::string> lines;
+        if ((int)title.size() * 4 - 1 > gridW && title.find(' ') != std::string::npos) {
+            size_t start = 0;
+            while (start <= title.size()) {
+                size_t sp = title.find(' ', start);
+                if (sp == std::string::npos) {
+                    sp = title.size();
+                }
+                if (sp > start) {
+                    lines.push_back(title.substr(start, sp - start));
+                }
+                start = sp + 1;
+            }
+        } else {
+            lines.push_back(title);
+        }
+        // A word that still doesn't fit can lose a column or two of its gaps
+        // (below), but any more than that - DEFENDERS on a 30-wide half,
+        // BREAKOUT on 16 LEDs - ran the letters into each other. There, and
+        // where the lines are too many for the height, the whole title goes
+        // by on one line instead, right to left.
+        bool scroll = (int)lines.size() * 6 - 1 > rows && (int)title.size() * 4 - 1 > gridW;
+        for (const auto &l : lines) {
+            scroll = scroll || (int)l.size() * 4 - 1 > gridW + 2;
+        }
+        if (scroll) {
+            scrolling = true;
+            const auto shown = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - shownAt).count();
+            const int textW = (int)title.size() * 4 - 1;
+            // Starts with its first letters on, a third of the way in, and comes round again.
+            const int x0 = gridW * 2 / 3 - (int)((shown / 60) % (textW + gridW * 2 / 3 + 2));
+            const int y0 = std::max(0, (rows - 5) / 2);
+            for (size_t k = 0; k < title.size(); ++k) {
+                const int x = x0 + (int)k * 4;
+                if (x >= 0 && x + 3 <= gridW) {
+                    outputLetter(x, y0, title[k], 255, 255, 255, scl);
+                } else if (x > -3 && x < gridW) {
+                    // Part of a letter, at an edge: only the columns on the model.
+                    Letter letter(title[k]);
+                    for (int nx = 0; nx < 3; nx++) {
+                        for (int ny = 0; ny < 5 && x + nx >= 0 && x + nx < gridW; ny++) {
+                            if (letter.get(nx, ny)) {
+                                outputPixel(x + nx, y0 + ny, 255, 255, 255, scl);
+                            }
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        scrolling = false;
+        int y = std::max(0, (rows - ((int)lines.size() * 6 - 1)) / 2);
+        for (const auto &l : lines) {
+            if ((int)l.size() > 1 && (int)l.size() * 4 - 1 > gridW) {
+                // Still a column or two too wide ("ASTEROID" is 31 on a
+                // 30-wide half): close up some of the gaps rather than lose
+                // the last letter off the edge.
+                for (size_t k = 0; k < l.size(); ++k) {
+                    outputLetter((int)(k * (gridW - 3) / (l.size() - 1)), y, l[k], 255, 255, 255, scl);
+                }
+            } else {
+                outputString(l, centerTextX(l, scl), y, 255, 255, 255, scl);
+            }
+            y += 6;
+        }
+    }
+
+    // Lines of small letters, centred; a line too wide for the model wraps,
+    // as many words a line as fit ("A OR B:" / "LAUNCH" on a 30-wide half).
+    // False, drawing nothing, if it all won't fit.
+    bool drawPage(const std::vector<std::string> &page, int r, int g, int b) {
+        const int scl = textScale();
+        const int W = model->getWidth() / scl, H = model->getHeight() / scl;
+        std::vector<std::string> lines;
+        for (const auto &p : page) {
+            if ((int)p.size() * 4 - 1 <= W) {
+                lines.push_back(p);
+                continue;
+            }
+            std::string line, word;
+            for (size_t k = 0; k <= p.size(); ++k) {
+                if (k == p.size() || p[k] == ' ') {
+                    if (!word.empty()) {
+                        if (!line.empty() && (int)(line.size() + 1 + word.size()) * 4 - 1 > W) {
+                            lines.push_back(line);
+                            line.clear();
+                        }
+                        line += (line.empty() ? "" : " ") + word;
+                    }
+                    word.clear();
+                } else {
+                    word += p[k];
+                }
+            }
+            if (!line.empty()) {
+                lines.push_back(line);
+            }
+        }
+        const int blockH = (int)lines.size() * 6 - 1;
+        if (lines.empty() || blockH > H) {
+            return false;
+        }
+        for (const auto &l : lines) {
+            if ((int)l.size() * 4 - 1 > W) {
+                return false;
+            }
+        }
+        int y = (H - blockH) / 2;
+        for (const auto &l : lines) {
+            outputString(l, centerTextX(l, scl), y, r, g, b, scl);
+            y += 6;
+        }
+        return true;
+    }
+
+    // How to play each game, shown under its title: a few words a line, in
+    // the 3x5 letters (15 to a line on a 60-wide wall).
+    static inline const std::map<std::string, std::vector<std::string>> HOW_TO = {
+        {"Tetris", {"ARROWS: MOVE", "UP: TURN", "DOWN: FASTER"}},
+        {"Pong", {"KEEP THE BALL", "IN PLAY", "FIRST TO 5 WINS"}},
+        {"Snake", {"ARROWS: STEER", "EAT THE DOTS"}},
+        {"Breakout", {"LEFT RIGHT:", "MOVE"}},
+    };
+
+    std::string title;
+    std::string gameName;
+    std::chrono::steady_clock::time_point shownAt;
+    bool clearing = false;
+    bool scrolling = false;   // the title is going by, so draw it more often
+};
+
+void arcadeShowTitle(FPPArcadeGame *game) {
+    if (!game || game->isRunning()) {
+        return;
+    }
+    PixelOverlayModel *model = PixelOverlayManager::INSTANCE.getModel(game->getModelName());
+    if (!model) {
+        return;
+    }
+    model->setState(PixelOverlayState(PixelOverlayState::PixelState::Enabled));
+    model->setRunningEffect(new GameTitleEffect(model, game->getName()), 20);
+}
+
+static bool titleShowing(FPPArcadeGame *game) {
+    PixelOverlayModel *m = PixelOverlayManager::INSTANCE.getModel(game->getModelName());
+    RunningEffect *re = m ? m->getRunningEffect() : nullptr;
+    return re && re->name() == TITLE_EFFECT;
+}
+
+void arcadeButton(std::list<FPPArcadeGame *> &games, const std::string &button) {
+    if (games.empty()) {
+        return;
+    }
+    FPPArcadeGame *front = games.front();
+    if (button == "Start - Released" || button == "Select - Released") {
+        return;
+    }
+    if (button == "Select - Pressed") {
+        // After its title has timed out, the first Select brings back the
+        // game that's selected rather than skipping past it.
+        if (!front->isRunning() && !titleShowing(front)) {
+            arcadeShowTitle(front);
+            return;
+        }
+        if (front->isRunning()) {
+            front->stop();
+        }
+        games.pop_front();
+        games.push_back(front);
+        arcadeShowTitle(games.front());
+        return;
+    }
+    // Letting go of a button never starts a game: not the button that picked
+    // Exit on the pause menu, and not one held since the last game ended.
+    if (!front->isRunning() && button.find(" - Released") != std::string::npos) {
+        return;
+    }
+    // Start starts the game from its title, or pauses it; anything else is
+    // the game's.
+    front->button(button);
+    if (front->takeExitRequest()) {
+        LogInfo(VB_PLUGIN, "FPP Arcade: %s exited from the pause menu\n", front->getName().c_str());
+        front->stop();
+    } else if (front->takeRestartRequest()) {
+        front->stop();
+        front->button("Start - Pressed");
     }
 }

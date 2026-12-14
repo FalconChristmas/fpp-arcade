@@ -335,21 +335,7 @@ public:
     
 
     void handleButton(std::list<FPPArcadeGame *> &games, const std::string &button, const std::vector<std::string> &args) {
-        if (button == "Start - Pressed" || button == "Select - Pressed") {
-            if (games.front()->isRunning()) {
-                games.front()->stop();
-            }
-        }
-        if (button == "Start - Released" || button == "Select - Released") {
-            return;
-        }
-        if (button == "Select - Pressed") {
-            FPPArcadeGame *g = games.front();
-            games.pop_front();
-            games.push_back(g);
-        } else {
-            games.front()->button(button);
-        }
+        arcadeButton(games, button);   // FPPArcadeGame.cpp
     }
     std::unique_ptr<Command::Result>  selectGame(const std::vector<std::string> &args) {
         int idx = std::atoi(args[0].c_str());
@@ -379,6 +365,8 @@ public:
                 candidates.push_back(g);
             }
         }
+        // Its title, unless it is the game being played.
+        arcadeShowTitle(candidates.front());
         return std::make_unique<Command::Result>("FPP Arcade Game " + gameName + " Selected");
     }
     virtual std::unique_ptr<Command::Result> runAxisCommand(const std::vector<std::string> &args) {

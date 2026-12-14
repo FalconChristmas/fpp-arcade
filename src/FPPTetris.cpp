@@ -256,6 +256,11 @@ public:
     }
     
     virtual int32_t update() override {
+        if (isPaused()) {
+            drawPauseMenu();
+            model->flushOverlayBuffer();
+            return 100;
+        }
         if (!GameOn) {
             if (currentShape) {
                 delete currentShape;
@@ -300,13 +305,17 @@ public:
         return timer;
     }
     
-    void button(const std::string &butt) {
+    void button(const std::string &butt) override {
         std::string button = butt;
         size_t pos = butt.find('|');
         if (pos != std::string::npos) {
             button = butt.substr(0, pos);
         }
         if (!GameOn) {
+            return;
+        }
+        // Start pauses, and the pause menu takes the presses while it's up.
+        if (menuButton(button) || isPaused()) {
             return;
         }
         Shape tmp(*currentShape);

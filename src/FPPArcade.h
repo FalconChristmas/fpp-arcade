@@ -1,10 +1,32 @@
 #ifndef __FPPARCADE__
 #define __FPPARCADE__
 
+#include <atomic>
+#include <chrono>
+#include <list>
 #include <string>
 #include <vector>
 
 #include "overlays/PixelOverlayEffects.h"
+#include "FPPArcadePause.h"
+
+// One pixel of the 3x5 letter for c (A-Z, 0-9 and : ! . , - '): true if lit.
+// Anything else is blank.
+bool arcadeGlyph(char c, int x, int y);
+// The same letter drawn scl times the size: pixel (px, py) of its 3scl x 5scl
+// box. At twice the size or more some letters have extra detail.
+bool arcadeGlyphScaled(char c, int px, int py, int scl);
+// How many LEDs wide that letter is drawn: 3scl, or a little more for a wide one.
+int arcadeGlyphWidth(char c, int scl);
+
+class FPPArcadeGame;
+// The game's title on its model: its name, then how to start it, then its
+// controls. Nothing if the game is being played.
+void arcadeShowTitle(FPPArcadeGame *game);
+// A button for a model's games, front first: Select moves to the next game
+// and shows its title, Start starts the front one or pauses it, anything
+// else goes to it. Also Restart and Exit from the pause menu.
+void arcadeButton(std::list<FPPArcadeGame *> &games, const std::string &button);
 
 // The axes FPP Arcade Axis takes: Up -> Down, Left -> Right, Down -> Up, Right -> Left.
 extern std::vector<std::string> AXIS;
@@ -20,9 +42,16 @@ public:
     virtual void axis(const std::string &axis, int value, const std::string &joystickName = "");
 
     
+    // True while the game is being played: its title on the model doesn't count.
     virtual bool isRunning();
     virtual void stop();
     void clearEffect();
+    // True once, after Exit or Restart was picked on the running game's pause
+    // menu: the plugin then stops the game, or starts it again.
+    bool takeExitRequest();
+    bool takeRestartRequest();
+
+    const std::string &getModelName() const { return modelName; }
 
     int getIdx() const { return idx; };
     void setIdx(int i) { idx = i; }
@@ -40,15 +69,65 @@ class FPPArcadeGameEffect : public RunningEffect {
 public:
     FPPArcadeGameEffect(PixelOverlayModel *m);
     virtual ~FPPArcadeGameEffect();
-    
+
+    // A game's own button() calls menuButton() first, while a game is on, and
+    // does nothing more with a press it returns true for: Start, which opens
+    // the pause menu, and every press while the menu is up. Releases are
+    // never the menu's, so a paddle let go of behind the menu still stops.
+    // update() draws the menu instead of the game while isPaused():
+    //     if (isPaused()) { drawPauseMenu(); model->flushOverlayBuffer(); return 100; }
+    bool menuButton(const std::string &button);
+    // The default for an effect with no buttons of its own.
+    virtual void button(const std::string &button) { menuButton(button); }
 
     void outputString(const std::string &s, int x, int y, int r = 255, int g = 255, int b = 255, int scl = -1);
     void outputLetter(int x, int y, char letter, int r = 255, int g = 255, int b = 255, int scl = -1);
     void outputPixel(int x, int y, int r, int g, int b, int scl = -1);
-    
+    // A line under `length` letters drawn at x, y.
+    void drawUnderline(int x, int y, int length, int r = 255, int g = 255, int b = 255, int scl = -1);
+    // Where a string starts to sit in the middle of the playfield, in letter
+    // pixels at scl.
+    int centerTextX(const std::string &s, int scl = -1);
+    // The largest letter scale, no bigger than `want`, at which every line
+    // fits in widthPx panel pixels (0: the model's width).
+    int fitTextScale(const std::vector<std::string> &lines, int want, int widthPx = 0) const;
+
+    // The pause menu: Resume, Restart, Exit.
+    virtual void pause();
+    virtual void resume();
+    // Restart: by default the plugin stops this effect and starts the game
+    // afresh (see arcadeButton). A game that can reset itself overrides it.
+    virtual void restart();
+    void activatePauseSelection();
+    bool isPaused() const { return paused; }
+    // Exit or Restart was picked on the pause menu; true once.
+    bool takeExit() { return exitWanted.exchange(false); }
+    bool takeRestart() { return restartWanted.exchange(false); }
+
+    // Draw in absolute panel pixels for the lifetime of the object: zeroes
+    // the game's scale and offset, so text over the whole model (the pause
+    // menu) is centred on the model and not on the game's playfield.
+    struct PanelTransform {
+        explicit PanelTransform(FPPArcadeGameEffect *eff);
+        ~PanelTransform();
+    private:
+        FPPArcadeGameEffect *e;
+        int s, ox, oy, w;
+    };
+
     int scale;
     int offsetX;
     int offsetY;
+    // The playfield's width in game cells, for centerTextX(); 0: the model's.
+    int pfW = 0;
+protected:
+    void drawPauseMenu();
+    virtual void handlePauseInput(const std::string &button);
+
+    std::atomic<bool> paused{false};
+    PauseMenu pauseMenu;
+    std::atomic<bool> exitWanted{false};
+    std::atomic<bool> restartWanted{false};
 };
 
 #endif

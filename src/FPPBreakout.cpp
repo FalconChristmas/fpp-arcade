@@ -168,6 +168,11 @@ public:
     }
     
     virtual int32_t update() override {
+        if (isPaused()) {
+            drawPauseMenu();
+            model->flushOverlayBuffer();
+            return 100;
+        }
         if (!GameOn) {
             model->clearOverlayBuffer();
             model->flushOverlayBuffer();
@@ -226,11 +231,16 @@ public:
             y *= length;
         }
     }
-    void button(const std::string &butt) {
+    void button(const std::string &butt) override {
         std::string button = butt;
         size_t pos = butt.find('|');
         if (pos != std::string::npos) {
             button = butt.substr(0, pos);
+        }
+        // Start pauses, and the pause menu takes the presses while it's up.
+        // Releases still reach the paddle, so one let go of behind the menu stops.
+        if (GameOn && menuButton(button)) {
+            return;
         }
         if (button == "Left - Pressed") {
             direction = -1;

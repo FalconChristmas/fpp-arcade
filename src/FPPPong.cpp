@@ -66,6 +66,11 @@ public:
     }
 
     virtual int32_t update() override {
+        if (isPaused()) {
+            drawPauseMenu();
+            model->flushOverlayBuffer();
+            return 100;
+        }
         if (GameOn) {
             moveRackets();
             moveBall();
@@ -176,13 +181,18 @@ public:
         }
     }
     
-    void button(const std::string &butt) {
+    void button(const std::string &butt) override {
         std::string button = butt;
         std::string joystickName = "";
         size_t pos = butt.find('|');
         if (pos != std::string::npos) {
             button = butt.substr(0, pos);
             joystickName = butt.substr(pos + 1);
+        }
+        // Start pauses, and the pause menu takes the presses while it's up.
+        // Releases still reach the paddles, so one let go of behind the menu stops.
+        if (GameOn && menuButton(button)) {
+            return;
         }
         if (controls == 4) {
             if (joystickName.ends_with("2")) {
