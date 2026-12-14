@@ -2,8 +2,12 @@
 #define __FPPARCADE__
 
 #include <string>
+#include <vector>
 
 #include "overlays/PixelOverlayEffects.h"
+
+// The axes FPP Arcade Axis takes: Up -> Down, Left -> Right, Down -> Up, Right -> Left.
+extern std::vector<std::string> AXIS;
 
 class FPPArcadeGame {
 public:
