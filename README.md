@@ -43,7 +43,8 @@ Install from **Content Setup → Plugins** in the FPP web UI, then restart FPPD.
 
 Two pages are added to the FPP UI:
 
-- **Content Setup → Arcade Games** — pick the game and the Pixel Overlay Model to play it on.
+- **Content Setup → Arcade Games** — the list of games: add a game on a Pixel Overlay Model, set
+  its options, reorder, and start one with **Play**. Saving applies without restarting FPPD.
 - **Input/Output Setup → FPP Arcade Joysticks** — map a connected USB joystick or gamepad to
   the arcade button/axis commands. Detected controllers are listed automatically; "Set Defaults"
   fills in a standard mapping for a game pad or a dance mat.
@@ -53,7 +54,7 @@ Two pages are added to the FPP UI:
 The plugin registers three FPP Commands:
 
 - **FPP Arcade Select Game** — select the game at a given row number on an overlay model.
-  `Game` is the row number shown in the **#** column on the Arcade Games setup page, and
+  `Game` is the number shown on the game on the Arcade Games setup page (its place in the list), and
   `Target` is the game's overlay model. The selected game starts on the next directional
   button press.
 - **FPP Arcade Button** — deliver a button press/release (Up, Down, Left, Right, Fire, Select, Start).
