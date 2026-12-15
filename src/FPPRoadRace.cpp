@@ -33,7 +33,8 @@ using ArcadeCanvas::RGB;
 // blue one (B up a lane, A down). Whoever presses first gets the whole wall;
 // the other control joins at any time and the wall splits into two roads, red
 // on top. Both then drive at the automatic speed, and the higher score when
-// both are out wins.
+// both are out wins. With the Two Players setting off nobody joins: B and A
+// change the red car's lane too.
 //
 // Distances are in metres and speeds in metres a second. A metre is a column
 // on a 60-wide wall; narrower or wider walls scale it (cols()), so the same
@@ -92,8 +93,9 @@ uint32_t hash32(int32_t a, uint32_t salt) {
 
 class RoadRaceEffect : public FPPArcadeGameEffect {
 public:
-    RoadRaceEffect(PixelOverlayModel *m, int lives, int pixelScale = 1)
-        : FPPArcadeGameEffect(m), rng(std::random_device{}()) {
+    // twoPlayers: the Two Players setting.
+    RoadRaceEffect(PixelOverlayModel *m, int lives, int pixelScale = 1, bool twoPlayers = true)
+        : FPPArcadeGameEffect(m), rng(std::random_device{}()), twoPlayers(twoPlayers) {
         sizeGame(canvas, pixelScale, 20, 10, W, H);
         startLives = std::clamp(lives, 1, 9);
         newGame();
@@ -274,7 +276,8 @@ private:
 
     // A press from a control nobody's driving with brings in its car;
     // otherwise it changes lane. The D-pad is control 0 (the red car, on top
-    // with two), A/B control 1 (blue, below).
+    // with two), A/B control 1 (blue, below). With Two Players off the blue
+    // car never comes in: B and A change the red car's lane as well.
     void onPress(const std::string &n) {
         int ctl = -1, move = 0;
         if (n == "Up" || n == "Up/Left" || n == "Up/Right") {
@@ -294,6 +297,9 @@ private:
         }
         if (ctl < 0) {
             return;
+        }
+        if (!twoPlayers) {
+            ctl = 0;   // one car, and both controls are its
         }
         Road &r = roads[ctl];
         if (!r.joined) {
@@ -1213,6 +1219,7 @@ private:
     int startLives = 3;
     uint32_t seed = 1;
 
+    const bool twoPlayers;   // off: the blue car never joins, and A/B drive the red one too
     Road roads[2];   // the D-pad's (red) and A/B's (blue)
     bool two = false;
     bool over = false, decided = false;
@@ -1247,7 +1254,8 @@ void FPPRoadRace::button(const std::string &button) {
         } else {
             m->setState(PixelOverlayState(PixelOverlayState::PixelState::Enabled));
         }
-        effect = new RoadRaceEffect(m, findIntOption("Lives", 3), arcadeGameScale(m, pixelScaleOption()));
+        effect = new RoadRaceEffect(m, findIntOption("Lives", 3), arcadeGameScale(m, pixelScaleOption()),
+                                    twoPlayersOption());
         m->setRunningEffect(effect, 25);
     }
     // The press that starts the game also picks its car (Start just starts it,

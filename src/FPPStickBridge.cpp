@@ -59,9 +59,9 @@ class StickBridgeEffect : public FPPArcadeGameEffect {
 public:
     // createdByPress: a control press created the game, and only starts it
     // (it isn't a stick); when Start created it, the first control press
-    // also plays.
-    StickBridgeEffect(PixelOverlayModel *m, bool createdByPress, int pixelScale = 1)
-        : FPPArcadeGameEffect(m), firstStarts(createdByPress),
+    // also plays. twoPlayers: the Two Players setting.
+    StickBridgeEffect(PixelOverlayModel *m, bool createdByPress, int pixelScale = 1, bool twoPlayers = true)
+        : FPPArcadeGameEffect(m), firstStarts(createdByPress), twoPlayers(twoPlayers),
           rng(std::random_device{}()) {
         sizeGame(canvas, pixelScale, 16, 12, W, H);
         // Boxes a quarter of the height, so the stick has the rest to grow in.
@@ -194,6 +194,9 @@ private:
     // The control that plays a lane: alone, whoever pressed first.
     int controlOf(int i) const { return two ? i : owner; }
     bool holding(int i) const {
+        if (!twoPlayers) {
+            return held[0].load() != 0 || held[1].load() != 0;   // one elf, and either control holds for it
+        }
         const int c = controlOf(i);
         return c >= 0 && held[c].load() != 0;
     }
@@ -210,6 +213,8 @@ private:
     // Alone, a press with either control starts it; the other control, before
     // the first stick has dropped or in the first couple of seconds, splits
     // the wall: the directions play on the left and the buttons on the right.
+    // With Two Players off the wall is never split, and both controls play
+    // the one elf.
     void startTwo() {
         two = true;
         const int half = W / 2;
@@ -225,7 +230,7 @@ private:
                 return;   // the press that started the game isn't a stick
             }
         }
-        if (!two && ctl != owner) {
+        if (!two && ctl != owner && twoPlayers) {
             if (lanes[0].drops == 0 || clock - startClock < JOIN_TIME) {
                 startTwo();
             }
@@ -632,6 +637,7 @@ private:
     }
 
     bool firstStarts = true;
+    const bool twoPlayers;
 
     std::mt19937 rng;
     ArcadeCanvas::Canvas canvas;
@@ -676,7 +682,8 @@ void FPPStickBridge::button(const std::string &button) {
         } else {
             m->setState(PixelOverlayState(PixelOverlayState::PixelState::Enabled));
         }
-        effect = new StickBridgeEffect(m, !byStart, arcadeGameScale(m, pixelScaleOption()));
+        effect = new StickBridgeEffect(m, !byStart, arcadeGameScale(m, pixelScaleOption()),
+                                       twoPlayersOption());
         m->setRunningEffect(effect, 25);
     }
     if (!starting || !byStart) {

@@ -27,7 +27,9 @@ void arcadeShowTitle(FPPArcadeGame *game);
 // A button for a model's games, front first: Select moves to the next game
 // and shows its title, Start starts the front one or pauses it, anything
 // else goes to it. Also Restart and Exit from the pause menu.
-void arcadeButton(std::list<FPPArcadeGame *> &games, const std::string &button);
+// joystickName is the controller the press came from, when it came from one
+// (see FPPArcadeGame::fromController).
+void arcadeButton(std::list<FPPArcadeGame *> &games, const std::string &button, const std::string &joystickName = "");
 
 // A number from an option's text: def if it is blank or not a number (and,
 // for a float, if it isn't finite). A setting cleared on the settings page is
@@ -89,6 +91,22 @@ public:
     // Pixel Scaling for the games drawn on an ArcadeCanvas: 0 is Automatic
     // (see arcadeGameScale()).
     int pixelScaleOption() { return std::clamp(findIntOption("Pixel Scaling", 0), 0, 20); }
+    // Two Players, for the games a second player joins by pressing the other
+    // control: No keeps the game to one player, so a stray press on a lone
+    // controller can't split the model or bring in a player nobody is playing.
+    bool twoPlayersOption() { return findIntOption("Two Players", 1) != 0; }
+
+    // A second controller - one whose name on the Joysticks page ends in 2 -
+    // is the second player's, in the games that have one: they say here
+    // which of their own buttons one of its buttons stands for ("Up" ->
+    // "A Button", where A is how a second player jumps on a shared
+    // controller), or "" for one that does nothing. Everywhere else, and with
+    // Two Players off, it plays like the first.
+    virtual std::string secondControllerButton(const std::string &name) { return name; }
+    // A press or release ("Up - Pressed") as the game should see it, given
+    // the controller it came from; "" for one to leave out. On the pause
+    // menu every controller's buttons are their own.
+    std::string fromController(const std::string &button, const std::string &joystickName);
 
     int getIdx() const { return idx; };
     void setIdx(int i) { idx = i; }

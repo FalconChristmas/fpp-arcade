@@ -387,7 +387,9 @@ public:
     
 
     void handleButton(std::list<FPPArcadeGame *> &games, const std::string &button, const std::vector<std::string> &args) {
-        arcadeButton(games, button);   // FPPArcadeGame.cpp
+        // A press from a controller comes with the controller's name (see
+        // processEvent), for the games with a second player.
+        arcadeButton(games, button, args.size() > 2 ? args[2] : "");   // FPPArcadeGame.cpp
     }
     std::unique_ptr<Command::Result>  selectGame(const std::vector<std::string> &args) {
         int idx = std::atoi(args[0].c_str());
@@ -699,6 +701,15 @@ public:
                     if (colonPos != std::string::npos) {
                         val["args"][3] = ev.substr(0, colonPos);
                     }
+                    CommandManager::INSTANCE.run(val);
+                } else if (f->second["command"] == "FPP Arcade Button") {
+                    // With the controller's name after the button and the
+                    // model, so a second controller can be the second player.
+                    Json::Value val = f->second;
+                    if (val["args"].size() < 2) {
+                        val["args"][1] = "";
+                    }
+                    val["args"][2] = ev.substr(0, ev.find(':'));
                     CommandManager::INSTANCE.run(val);
                 } else {
                     CommandManager::INSTANCE.run(f->second);

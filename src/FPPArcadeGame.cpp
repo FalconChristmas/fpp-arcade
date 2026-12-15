@@ -205,6 +205,32 @@ void FPPArcadeGame::clearEffect() {
         m->setState(PixelOverlayState(PixelOverlayState::PixelState::Disabled));
     }
 }
+std::string FPPArcadeGame::fromController(const std::string &button, const std::string &joystickName) {
+    if (!joystickName.ends_with("2")) {
+        return button;
+    }
+    const size_t dash = button.rfind(" - ");
+    if (dash == std::string::npos) {
+        return button;
+    }
+    const std::string name = button.substr(0, dash);
+    if (name == "Start" || name == "Select") {
+        return button;
+    }
+    if (button.ends_with(" - Pressed")) {
+        PixelOverlayModel *m = PixelOverlayManager::INSTANCE.getModel(modelName);
+        if (m != nullptr) {
+            std::unique_lock<std::recursive_mutex> lock(m->getRunningEffectMutex());
+            FPPArcadeGameEffect *effect = dynamic_cast<FPPArcadeGameEffect *>(m->getRunningEffect());
+            if (effect != nullptr && effect->isPaused()) {
+                return button;
+            }
+        }
+    }
+    const std::string mapped = secondControllerButton(name);
+    return mapped.empty() ? "" : mapped + button.substr(dash);
+}
+
 //default behavior will map the axis directions to button presses
 void FPPArcadeGame::axis(const std::string &axis, int value, const std::string &joystickName) {
     std::string btn = "";
@@ -248,6 +274,11 @@ void FPPArcadeGame::axis(const std::string &axis, int value, const std::string &
     if (btn != "") {
         if (joystickName != "" && wantsJoystickName()) {
             btn += "|" + joystickName;
+        } else {
+            btn = fromController(btn, joystickName);
+            if (btn.empty()) {
+                return;
+            }
         }
         button(btn);
     }
@@ -906,11 +937,17 @@ static bool titleShowing(FPPArcadeGame *game) {
     return re && re->name() == TITLE_EFFECT;
 }
 
-void arcadeButton(std::list<FPPArcadeGame *> &games, const std::string &button) {
+void arcadeButton(std::list<FPPArcadeGame *> &games, const std::string &pressed, const std::string &joystickName) {
     if (games.empty()) {
         return;
     }
     FPPArcadeGame *front = games.front();
+    // What the press is to this game: a second controller's are the second
+    // player's.
+    const std::string button = front->fromController(pressed, joystickName);
+    if (button.empty()) {
+        return;
+    }
     if (button == "Start - Released" || button == "Select - Released") {
         return;
     }

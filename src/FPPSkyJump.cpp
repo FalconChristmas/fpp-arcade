@@ -94,9 +94,10 @@ RGB hue(float h) {
 class SkyJumpEffect : public FPPArcadeGameEffect {
 public:
     // lives: falls each climber can take (all but the last are rescued);
-    // speedPct scales the whole game's pace.
-    SkyJumpEffect(PixelOverlayModel *m, int lives, int speedPct, int pixelScale = 1)
-        : FPPArcadeGameEffect(m), startLives(std::clamp(lives, 1, 9)),
+    // speedPct scales the whole game's pace; twoPlayers is the Two Players
+    // setting.
+    SkyJumpEffect(PixelOverlayModel *m, int lives, int speedPct, int pixelScale = 1, bool twoPlayers = true)
+        : FPPArcadeGameEffect(m), startLives(std::clamp(lives, 1, 9)), twoPlayers(twoPlayers),
           speed(std::clamp(speedPct, 50, 200) / 100.0f), rng(std::random_device{}()) {
         sizeGame(canvas, pixelScale, 16, 12, W, H);
         newGame();
@@ -116,14 +117,16 @@ public:
         const std::string n = b.substr(0, b.find(" - "));
         const bool dpad = n == "Up" || n == "Down" || n == "Left" || n == "Right" || n == "Up/Left" ||
                           n == "Up/Right" || n == "Down/Left" || n == "Down/Right";
-        const bool buttons = n == "A Button" || n == "B Button" || n == "Fire" || n == "Fire Button";
+        // "Launch" is a second controller's Up (FPPSkyJump::secondControllerButton):
+        // the buttons' player's, but it doesn't steer.
+        const bool buttons = n == "A Button" || n == "B Button" || n == "Fire" || n == "Fire Button" || n == "Launch";
         // Held steering: a release gets here even while paused, so it isn't lost.
         if (pressed || released) {
             uint32_t bits = 0;
             if (dpad && n.find("Left") != std::string::npos) bits |= D_LEFT;
             if (dpad && n.find("Right") != std::string::npos) bits |= D_RIGHT;
             if (n == "B Button") bits |= B_LEFT;
-            if (buttons && n != "B Button") bits |= B_RIGHT;
+            if (buttons && n != "B Button" && n != "Launch") bits |= B_RIGHT;
             if (pressed) {
                 held.fetch_or(bits);
             } else {
@@ -307,7 +310,9 @@ private:
     }
 
     // The first press picks the control that plays; the other one, before
-    // launch or in the first moments after, makes it a race.
+    // launch or in the first moments after, makes it a race. With Two
+    // Players off there's no race: both controls steer the one climber, and
+    // Up or a button launches it.
     void onPresses(uint32_t bits) {
         if (!bits || split) {
             return;   // in a race both climbers launch together and only steer
@@ -316,12 +321,13 @@ private:
         if (owner < 0) {
             owner = dpad ? 0 : (buttons ? 1 : -1);
         }
-        const bool other = (owner == 0 && buttons) || (owner == 1 && dpad);
+        const bool other = twoPlayers && ((owner == 0 && buttons) || (owner == 1 && dpad));
         if (other && (phase == Phase::Ground || (phase == Phase::Play && playT < JOIN_WINDOW && !pl[0].out))) {
             startRace();
             return;
         }
-        const bool launchPress = owner == 0 ? (bits & P_UP) != 0 : buttons;
+        const bool launchPress = !twoPlayers ? (bits & P_UP) != 0 || buttons
+                                             : (owner == 0 ? (bits & P_UP) != 0 : buttons);
         if (phase == Phase::Ground && launchPress) {
             launch(pl[0]);
             phase = Phase::Play;
@@ -344,10 +350,11 @@ private:
     }
 
     // Steering for lane i: its own control in a race; alone, the one that
-    // started the game (either, if it began from Start).
+    // started the game (either, if it began from Start, or with Two Players
+    // off).
     int steer(int i) const {
         const uint32_t h = held.load();
-        const int ctl = split ? i : owner;
+        const int ctl = split ? i : (twoPlayers ? owner : -1);
         int d = 0;
         if (ctl != 1) d += ((h & D_RIGHT) ? 1 : 0) - ((h & D_LEFT) ? 1 : 0);
         if (ctl != 0) d += ((h & B_RIGHT) ? 1 : 0) - ((h & B_LEFT) ? 1 : 0);
@@ -1077,7 +1084,7 @@ private:
             // What launches: Up on the D-pad, either button on A/B (which
             // has launched already, if it started the game).
             if (std::fmod(clock, 0.8f) < 0.5f) {
-                centred(pl[0], owner == 0 ? "UP!" : "UP OR A", 8, 1, {1, 1, 1}, 0.7f);
+                centred(pl[0], owner == 0 && twoPlayers ? "UP!" : "UP OR A", 8, 1, {1, 1, 1}, 0.7f);
             }
         } else if (phase == Phase::Countdown) {
             const std::string n = std::to_string(3 - std::min(2, (int)(phaseT / COUNT_STEP)));
@@ -1090,6 +1097,7 @@ private:
 
     // Settings.
     int startLives = 1;
+    const bool twoPlayers;
     float speed = 1.0f;
 
     std::mt19937 rng;
@@ -1133,7 +1141,7 @@ void FPPSkyJump::button(const std::string &button) {
             m->setState(PixelOverlayState(PixelOverlayState::PixelState::Enabled));
         }
         effect = new SkyJumpEffect(m, findIntOption("Lives", 1), findIntOption("Speed", 100),
-                                   arcadeGameScale(m, pixelScaleOption()));
+                                   arcadeGameScale(m, pixelScaleOption()), twoPlayersOption());
         m->setRunningEffect(effect, 25);
     }
     // The first press is passed on too: it picks the control that plays,

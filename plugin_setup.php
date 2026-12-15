@@ -128,6 +128,9 @@ function ARCADE_EXTRA(what) {
              hint: 'A life for every so many ' + what + ' cleared, given as the next one starts. 0 for none.' };
 }
 var ARCADE_YESNO = [['1', 'Yes'], ['0', 'No']];
+// For the games a second player joins by pressing the other control.
+var ARCADE_TWO = { name: 'Two Players', label: 'Two players', type: 'select', def: '1', choices: ARCADE_YESNO,
+                   hint: 'Yes: a second player joins with A/B on the same controller, or with a second controller (one whose name on the Joysticks page ends in 2). No keeps it to one player, so a stray press can\'t bring in a second.' };
 
 var ARCADE_GAMES = {
     'Tetris': { about: 'Falling blocks.', controls: ['Left/Right move', 'Up or A rotate', 'B rotate back', 'Down faster'],
@@ -196,29 +199,29 @@ var ARCADE_GAMES = {
                   { name: 'Gravity', label: 'Gravity (%)', type: 'number', def: 100, min: 0, max: 300 }, ARCADE_LIVES,
                   ARCADE_EXTRA('sectors'), ARCADE_PSA] },
     'Stick Bridge': { about: 'Hold to grow a candy cane up from your gift box, let go to drop it across the gap, and walk over; land it on the red bow for a PERFECT. Two players split the wall.',
-        controls: ['Hold any direction (or A/B) to grow, let go to drop', 'The other control before the first drop: two players'], options: [ARCADE_PSA] },
+        controls: ['Hold any direction (or A/B) to grow, let go to drop', 'The other control before the first drop: two players'], options: [ARCADE_TWO, ARCADE_PSA] },
     'Sky Jump': { about: 'Blast off and keep climbing on coins and blasts; a star smashes through clouds, bats and meteors. Fall off the bottom and it\'s over. Two players race side by side on the same course.',
         controls: ['Up launch, Left/Right steer', 'A/B: launch, B left, A right', 'The other control before launch (or just after): a race'],
         options: [{ name: 'Lives', label: 'Lives', type: 'number', def: 1, min: 1, max: 9, hint: 'Falls each climber can take; all but the last blast it back up from the bottom.' },
-                  { name: 'Speed', label: 'Speed (%)', type: 'number', def: 100, min: 50, max: 200, hint: 'The pace of the whole game. Lower is easier to follow on the wall.' }, ARCADE_PSA] },
+                  { name: 'Speed', label: 'Speed (%)', type: 'number', def: 100, min: 50, max: 200, hint: 'The pace of the whole game. Lower is easier to follow on the wall.' }, ARCADE_TWO, ARCADE_PSA] },
     'Reindeer Run': { about: 'An endless runner on a snowy night: jump the logs, presents, snowmen and creeks, duck the boughs, icicles and owls, and grab candy canes. A second reindeer joins in a lane of its own.',
         controls: ['Up jump (hold: higher), Down duck', 'A/B: a second reindeer (A jump, B duck)'],
         options: [{ name: 'Speed', label: 'Speed (%)', type: 'number', def: 100, min: 25, max: 300, hint: 'Slows or speeds up the whole game, jumps included, so it plays the same with more or less time to react.' },
-                  { name: 'Speed Up', label: 'Seconds to top speed', type: 'number', def: 80, min: 10, max: 900, hint: 'How long the run takes to reach top speed, in six steps.' }, ARCADE_PSA] },
+                  { name: 'Speed Up', label: 'Seconds to top speed', type: 'number', def: 80, min: 10, max: 900, hint: 'How long the run takes to reach top speed, in six steps.' }, ARCADE_TWO, ARCADE_PSA] },
     'Road Race': { about: 'Drive down a snowy road past the traffic as it speeds up: presents for points, turbo stars, a snowplough and oncoming cars. A second player joins with the other control and the wall splits into two roads.',
         controls: ['Up/Down: change lane (alone, Right faster, Left brake)', 'B/A: the blue car (B up, A down)', 'The other control any time: a second car joins'],
-        options: [ARCADE_LIVES, ARCADE_PSA] },
+        options: [ARCADE_LIVES, ARCADE_TWO, ARCADE_PSA] },
     'Snowball Fight': { about: 'Two teams of elves on snowy hills over icy water take turns throwing snowballs against the wind, like the artillery games with worms: walk, hop, aim, throw. Every snowball blows a crater in the snow and knocks elves away from the blast - off ledges and into the water. The last team standing wins. Alone, the computer plays green.',
         controls: ['On your turn: Left/Right walk, B hop', 'Up/Down aim, hold A to charge, let go to throw', 'A at the start of the computer\'s turn: play that team'],
         options: [{ name: 'Elves', label: 'Elves a team', type: 'number', def: 3, min: 1, max: 3, hint: 'Two at most on a wall under 40 wide.' },
                   { name: 'Health', label: 'Health each elf', type: 'number', def: 4, min: 1, max: 9, hint: 'A direct hit costs 2, a near miss or a hard landing 1; the water, all of it.' },
                   { name: 'Turn Time', label: 'Turn time (seconds)', type: 'number', def: 20, min: 5, max: 60, hint: 'Seconds to walk, aim and throw before the turn passes.' },
                   { name: 'Wind', label: 'Strongest wind', type: 'number', def: 5, min: 0, max: 10, hint: '0 for no wind; 5 drifts a throw across the wall about 9 LEDs.' },
-                  { name: 'Computer Skill', label: 'Computer skill', type: 'number', def: 3, min: 1, max: 5, hint: 'How well the computer aims when it plays the green elf.' }, ARCADE_PSA] },
+                  { name: 'Computer Skill', label: 'Computer skill', type: 'number', def: 3, min: 1, max: 5, hint: 'How well the computer aims when it plays the green elf.' }, ARCADE_TWO, ARCADE_PSA] },
     'Stacker': { about: 'Drop the sliding row onto the stack; the overhang falls off. Two players race side by side.',
-        controls: ['Directions or A/B drop', 'The other control at a level start: a race'], options: [ARCADE_PSA] },
+        controls: ['Directions or A/B drop', 'The other control at a level start: a race'], options: [ARCADE_TWO, ARCADE_PSA] },
     'Flap': { about: 'Flap through the gaps in the pipes, one bird or two.', controls: ['Up: the yellow bird', 'A/B: the blue bird'],
-        options: [{ name: 'Pixel Scaling', label: 'Pixel scaling', type: 'number', def: 0, min: 0, max: 20,
+        options: [ARCADE_TWO, { name: 'Pixel Scaling', label: 'Pixel scaling', type: 'number', def: 0, min: 0, max: 20,
                     hint: ARCADE_PSA_HINT + ' At 2 or more the bird and pipes are drawn in finer detail, not just bigger.' }] },
     'Light Memory': { about: 'Repeat the growing sequence of lit triangles.', controls: ['Directions, one per triangle'], options: [ARCADE_PSA] }
 };

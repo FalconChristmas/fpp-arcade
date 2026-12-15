@@ -63,6 +63,16 @@ Two pages are added to the FPP UI:
   the arcade button/axis commands. Detected controllers are listed automatically; "Set Defaults"
   fills in a standard mapping for a game pad or a dance mat.
 
+### Two players
+
+In Stacker, Flap, Stick Bridge, Sky Jump, Reindeer Run and Road Race a second player joins by
+pressing the other control: on one controller, the A/B buttons where the first player has the
+directions. With two controllers, the second one - the one whose name on the Joysticks page ends
+in 2 - is the second player's, with its own directions. Each of those games has a **Two players**
+option; set it to No where there's one controller and one player at a time, so a stray press
+can't split the model or bring in a second player. In Snowball Fight, No means the computer
+always plays the green team.
+
 ## Commands
 
 The plugin registers three FPP Commands:

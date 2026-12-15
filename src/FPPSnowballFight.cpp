@@ -31,8 +31,8 @@ using ArcadeCanvas::RGB;
 // Left/Right walk (or turn round), Up/Down aim, hold A to charge and let go
 // to throw, B hops. The red team is whoever started the game; the computer
 // plays green, and at the start of each of its turns A takes the team over
-// for a second player. A person who stops playing for a turn hands their
-// team to the computer the same way.
+// for a second player (not with the Two Players setting off). A person who
+// stops playing for a turn hands their team to the computer the same way.
 //
 // Everything is in LEDs and seconds, and the flight is stepped at a fixed
 // rate, so the computer's practice throws come out exactly as real ones do.
@@ -123,10 +123,11 @@ class SnowballFightEffect : public FPPArcadeGameEffect {
 public:
     // health: each elf's to start with; perTeam: elves a team (fewer on a
     // narrow wall); turnSecs: the turn timer; maxWind: the strongest the
-    // wind gets, 0-10; skill: the computer's, 1-5.
+    // wind gets, 0-10; skill: the computer's, 1-5; twoPlayers: the Two
+    // Players setting.
     SnowballFightEffect(PixelOverlayModel *m, int health, int perTeam, int turnSecs, int maxWind, int skill,
-                        int pixelScale = 1)
-        : FPPArcadeGameEffect(m), rng(std::random_device{}()) {
+                        int pixelScale = 1, bool twoPlayers = true)
+        : FPPArcadeGameEffect(m), rng(std::random_device{}()), twoPlayers(twoPlayers) {
         sizeGame(canvas, pixelScale, 20, 16, W, H);
         startHealth = std::clamp(health, 1, 9);
         // Three elves need 40 LEDs or so to stand apart; two, 24.
@@ -610,8 +611,9 @@ private:
                 planCpu();
             }
         } else {
-            // A at the start of the computer's turn: a person takes the team.
-            if (cpu.phase == 0 && (press & A_BTN)) {
+            // A at the start of the computer's turn: a person takes the team
+            // - unless Two Players is off, when the computer keeps it.
+            if (twoPlayers && cpu.phase == 0 && (press & A_BTN)) {
                 tm.human = true;
                 tm.hinted = false;
                 turnLeft = turnTime;
@@ -1212,7 +1214,7 @@ private:
             }
         } else if (wordT > 0) {
             textBox({word}, 255, 255, 255);
-        } else if (state == State::Aim && !team[curTeam].human && cpu.phase == 0) {
+        } else if (twoPlayers && state == State::Aim && !team[curTeam].human && cpu.phase == 0) {
             drawWords("A: PLAY", HAT[curTeam]);
         } else if (state == State::Aim && team[curTeam].human && !team[curTeam].hinted && stateT > 0.6f) {
             static const char *const HINTS[] = {"HOLD A", "UP DN AIM", "WALK", "B HOPS"};
@@ -1309,6 +1311,7 @@ private:
     ArcadeCanvas::Canvas canvas;
     int W = 0, H = 0;
     int startHealth = 4, teamSize = MAX_TEAM, windMax = 5, cpuSkill = 3;
+    const bool twoPlayers;   // off: the computer's team can't be taken over
     float turnTime = 20.0f;
     float g = 55, vMax = 60, windUnit = 1.3f, craterR = 2.4f, waterTop = 23;
 
@@ -1364,7 +1367,8 @@ void FPPSnowballFight::button(const std::string &button) {
         }
         effect = new SnowballFightEffect(m, findIntOption("Health", 4), findIntOption("Elves", 3),
                                          findIntOption("Turn Time", 20), findIntOption("Wind", 5),
-                                         findIntOption("Computer Skill", 3), arcadeGameScale(m, pixelScaleOption()));
+                                         findIntOption("Computer Skill", 3), arcadeGameScale(m, pixelScaleOption()),
+                                         twoPlayersOption());
         m->setRunningEffect(effect, FRAME_MS);
         // The press that started it only starts it.
         return;

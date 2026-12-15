@@ -42,6 +42,9 @@ public:
     // pixelScale: LEDs to a game pixel (arcadeGameScale()). W and H are the
     // game's size, the model's divided by it, and the letters drawn with the
     // default scale (no PanelTransform, no scl) are in game pixels too.
+    // The Two Players setting, for the games a second player can join.
+    bool twoPlayers = true;
+
     SimpleGameEffect(PixelOverlayModel *m, int pixelScale = 1)
         : FPPArcadeGameEffect(m), rng(std::random_device{}()) {
         sizeGame(canvas, pixelScale, 8, 8, W, H);
@@ -145,7 +148,7 @@ private:
 // the first Stacker row before you've seen it move); after that presses play.
 template <typename EFFECT>
 static void startOrForward(const std::string &modelName, const std::string &overlay, const std::string &button,
-                           int scaleSetting) {
+                           int scaleSetting, bool twoPlayers = true) {
     PixelOverlayModel *m = PixelOverlayManager::INSTANCE.getModel(modelName);
     if (m == nullptr) {
         return;
@@ -162,7 +165,9 @@ static void startOrForward(const std::string &modelName, const std::string &over
     } else {
         m->setState(PixelOverlayState(PixelOverlayState::PixelState::Enabled));
     }
-    m->setRunningEffect(new EFFECT(m, arcadeGameScale(m, scaleSetting)), 25);
+    EFFECT *game = new EFFECT(m, arcadeGameScale(m, scaleSetting));
+    game->twoPlayers = twoPlayers;
+    m->setRunningEffect(game, 25);
 }
 
 // ======================================================================== Stacker
@@ -274,7 +279,8 @@ private:
     // other control at the start of a level (its title, or before the first
     // drop) makes it a race: the directions drop on the left tower and the
     // buttons on the right, first to the top takes the level, and the first
-    // to two levels wins.
+    // to two levels wins. With Two Players off there's no race, and both
+    // controls drop the one tower.
     void onPress(const std::string &name) override {
         const int ctl = control(name);
         if (ctl < 0) {
@@ -283,7 +289,7 @@ private:
         if (!race) {
             if (owner < 0) {
                 owner = ctl;
-            } else if (ctl != owner) {
+            } else if (ctl != owner && twoPlayers) {
                 if (phase == Phase::Intro || (phase == Phase::Play && towers[0].stack.empty())) {
                     race = true;
                     towers[0].score = towers[1].score = 0;
@@ -538,7 +544,7 @@ const std::string &FPPStacker::getName() {
 }
 void FPPStacker::button(const std::string &button) {
     startOrForward<StackerEffect>(modelName, findOption("overlay", "Overwrite"), button,
-                                  pixelScaleOption());
+                                  pixelScaleOption(), twoPlayersOption());
 }
 
 // ======================================================================== Flap
@@ -601,6 +607,9 @@ private:
         }
         if (who < 0) {
             return;
+        }
+        if (!twoPlayers) {
+            who = 0;   // one bird, and every flap is its
         }
         Bird &b = birds[who];
         if (!b.joined) {
@@ -793,7 +802,7 @@ private:
             // Before the game: both birds, one per control, so each player
             // can see theirs. During it: the birds in play, a joining one
             // blinking while it's safe, and a crashed one blinking out.
-            bool show = flying() ? b.joined : true;
+            bool show = flying() ? b.joined : (twoPlayers || i == 0);
             if (b.joined && !b.alive) {
                 show = b.deadT < 0.9f && std::fmod(b.deadT, 0.3f) < 0.15f;
             } else if (b.safeT > 0) {
@@ -898,7 +907,7 @@ const std::string &FPPFlap::getName() {
 }
 void FPPFlap::button(const std::string &button) {
     startOrForward<FlapEffect>(modelName, findOption("overlay", "Overwrite"), button,
-                               pixelScaleOption());
+                               pixelScaleOption(), twoPlayersOption());
 }
 
 // ======================================================================== Light Memory

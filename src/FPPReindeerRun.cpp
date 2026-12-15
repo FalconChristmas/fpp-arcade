@@ -28,8 +28,10 @@ using ArcadeCanvas::RGB;
 // The directions run Rudolph and A/B run Dasher. Whoever presses first plays
 // on the whole wall; the other control joins at any time, which splits the
 // wall into two lanes on the same course at the same speed - Rudolph on top,
-// Dasher below - and the longer run wins. Alone, on a wall big enough, the run
-// is one of those lanes drawn twice the size: a course half the wall's width
+// Dasher below - and the longer run wins. (With the Two Players setting off
+// nobody joins: A and B jump and duck Rudolph as well.) Alone, on a wall big
+// enough, the run is one of those lanes drawn twice the size: a course half
+// the wall's width
 // and height, each of its LEDs four on the wall, so the reindeer is big enough
 // to see from across the yard. The score stays at the wall's own size.
 //
@@ -196,9 +198,9 @@ const char *const BIG_DUCK[2][BIG_DUCK_H] = {
 class ReindeerRunEffect : public FPPArcadeGameEffect {
 public:
     // speedPct: the Speed setting (100 is normal); rampSecs: how long it takes
-    // to get to top speed.
-    ReindeerRunEffect(PixelOverlayModel *m, int speedPct, int rampSecs, int pixelScale = 1)
-        : FPPArcadeGameEffect(m), rng(std::random_device{}()) {
+    // to get to top speed; twoPlayers: the Two Players setting.
+    ReindeerRunEffect(PixelOverlayModel *m, int speedPct, int rampSecs, int pixelScale = 1, bool twoPlayers = true)
+        : FPPArcadeGameEffect(m), rng(std::random_device{}()), twoPlayers(twoPlayers) {
         // MW x MH is the wall in game pixels: the model's LEDs over the Pixel Scaling.
         sizeGame(wall, pixelScale, 20, 12, MW, MH);
         canZoom = MW >= 40 && MH >= 24;
@@ -357,8 +359,9 @@ private:
     bool anyJoined() const { return runners[0].joined || runners[1].joined; }
     bool split() const { return runners[0].joined && runners[1].joined; }
     // Before anyone has pressed, both reindeer stand in their lanes so each
-    // player can see which is theirs.
-    bool twoLanes() const { return split() || !anyJoined(); }
+    // player can see which is theirs - with Two Players off, only Rudolph,
+    // on the whole wall.
+    bool twoLanes() const { return split() || (twoPlayers && !anyJoined()); }
     // Lanes the height of two lanes' worth: split, or one zoomed. The jumps,
     // the obstacles' heights and the candy are set for these, and the tall
     // one-player obstacles are left out.
@@ -440,7 +443,9 @@ private:
     int band() const { return std::min(BANDS, (int)(runT / (ramp / BANDS))); }
 
     // A press of a control nobody has yet: the first starts the run on the
-    // whole wall, the second splits it.
+    // whole wall, the second splits it. With Two Players off there is no
+    // second: A and B jump and duck Rudolph too (see stepGame()), so Dasher
+    // never joins.
     void join(int p) {
         Runner &r = runners[p];
         const bool first = !anyJoined();
@@ -476,8 +481,13 @@ private:
         // A second player unzooming the course changes the pace: eased in.
         timeScale += (targetScale() - timeScale) * std::min(1.0f, realDt * 2.0f);
         const float dt = realDt * timeScale;
-        const uint32_t h = held.load();
-        const uint32_t pr = presses.exchange(0);
+        uint32_t h = held.load();
+        uint32_t pr = presses.exchange(0);
+        if (!twoPlayers) {
+            // One reindeer, and both controls are its: A is Up and B is Down.
+            h = (h & CONTROL[0]) | (h & ABTN ? UP : 0) | (h & BBTN ? DOWN : 0);
+            pr = (pr & CONTROL[0]) | (pr & ABTN ? UP : 0) | (pr & BBTN ? DOWN : 0);
+        }
         for (int p = 0; p < 2; ++p) {
             if ((pr & CONTROL[p]) && !runners[p].joined && !over) {
                 // The press that joins only joins: it shouldn't also jump.
@@ -1208,8 +1218,8 @@ private:
     void render() {
         const bool lanes2 = twoLanes();
         for (int p = 0; p < 2; ++p) {
-            if (!lanes2 && !runners[p].joined) {
-                continue;
+            if (!lanes2 && (anyJoined() ? !runners[p].joined : p != 0)) {
+                continue;   // one lane: the one running, or Rudolph waiting with Two Players off
             }
             const Runner &r = runners[p];
             const Lane L = laneFor(p);
@@ -1266,6 +1276,7 @@ private:
     bool canZoom = false, zoom = false;
     float speedK = 1.0f, timeScale = 1.0f, ramp = 80.0f;
 
+    const bool twoPlayers;   // off: Dasher never joins, and A and B run Rudolph too
     Runner runners[2];   // 0 Rudolph (the directions), 1 Dasher (A and B)
     std::vector<Thing> things;
     std::vector<Spark> sparks;
@@ -1305,7 +1316,7 @@ void FPPReindeerRun::button(const std::string &button) {
             m->setState(PixelOverlayState(PixelOverlayState::PixelState::Enabled));
         }
         effect = new ReindeerRunEffect(m, findIntOption("Speed", 100), findIntOption("Speed Up", 80),
-                                       arcadeGameScale(m, pixelScaleOption()));
+                                       arcadeGameScale(m, pixelScaleOption()), twoPlayersOption());
         m->setRunningEffect(effect, 25);
     }
     // Start only brings the game up (both reindeer waiting); any other first
