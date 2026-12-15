@@ -200,7 +200,9 @@ public:
     // afresh (see arcadeButton). A game that can reset itself overrides it.
     virtual void restart();
     void activatePauseSelection();
-    bool isPaused() const { return paused; }
+    // Paused - or left alone so long that it's about to end (untouched()):
+    // either way update() has only to return updatePaused().
+    bool isPaused() const { return paused || untouched(); }
     // Exit or Restart was picked on the pause menu; true once.
     bool takeExit() { return exitWanted.exchange(false); }
     bool takeRestart() { return restartWanted.exchange(false); }
@@ -236,9 +238,17 @@ public:
     // A game left paused this long with nobody touching the menu ends, as
     // if Exit were picked, so an abandoned game doesn't hold its model.
     static constexpr int PAUSE_TIMEOUT_MS = 60000;
+    // And a game nobody has pressed a button in for this long ends the same
+    // way, paused or not: one waiting for its first move, or walked away
+    // from part way through, would otherwise hold its model for good.
+    static constexpr int IDLE_TIMEOUT_MS = 120000;
+    bool untouched() const {
+        return std::chrono::steady_clock::now() - lastPress >= std::chrono::milliseconds(IDLE_TIMEOUT_MS);
+    }
 protected:
     // One frame while paused: draws the menu, or, once the menu has sat
-    // untouched for PAUSE_TIMEOUT_MS, clears the model and ends the effect.
+    // untouched for PAUSE_TIMEOUT_MS or the game for IDLE_TIMEOUT_MS, clears
+    // the model and ends the effect.
     int32_t updatePaused();
     void drawPauseMenu();
     virtual void handlePauseInput(const std::string &button);
@@ -250,6 +260,9 @@ protected:
     // When the menu was opened or last moved; updatePaused() times out from it.
     std::chrono::steady_clock::time_point pauseTouched;
     bool pauseTimedOut = false;
+    // The last press of any button, from menuButton(); the game's start
+    // until there is one.
+    std::chrono::steady_clock::time_point lastPress = std::chrono::steady_clock::now();
     std::chrono::steady_clock::time_point lastFrameTime = std::chrono::steady_clock::now();
     bool firstFrame = true;
 };

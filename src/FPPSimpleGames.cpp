@@ -209,13 +209,21 @@ private:
         if (name == "A Button" || name == "B Button" || name == "Fire" || name == "Fire Button") {
             return 1;
         }
+        if (name.ends_with(" 2")) {
+            return 2;   // anything on a second controller (FPPStacker::secondControllerButton)
+        }
         return -1;
     }
+    // Which player a control is. On one controller the directions and the
+    // buttons are a player each; once a second controller has been used, it
+    // is the second player's and the whole of the first one the first's.
+    int player(int ctl) const { return secondPad ? (ctl == 2 ? 1 : 0) : std::min(ctl, 1); }
 
     void reset() override {
         level = 1;
         race = false;
         owner = -1;
+        secondPad = false;
         towers[0] = Tower();
         towers[1] = Tower();
         startLevel();
@@ -286,10 +294,13 @@ private:
         if (ctl < 0) {
             return;
         }
+        if (ctl == 2) {
+            secondPad = true;
+        }
         if (!race) {
             if (owner < 0) {
                 owner = ctl;
-            } else if (ctl != owner && twoPlayers) {
+            } else if (player(ctl) != player(owner) && twoPlayers) {
                 if (phase == Phase::Intro || (phase == Phase::Play && towers[0].stack.empty())) {
                     race = true;
                     towers[0].score = towers[1].score = 0;
@@ -304,7 +315,7 @@ private:
             return;
         }
         if (phase == Phase::Play) {
-            drop(ctl);
+            drop(player(ctl));
         }
     }
 
@@ -533,7 +544,8 @@ private:
     int layerH = 2, goal = 11, level = 1;
     float phaseT = 0;
     bool race = false;
-    int owner = -1;         // alone: the control that plays (0 directions, 1 buttons)
+    int owner = -1;         // alone: the control that plays (0 directions, 1 buttons, 2 a second controller)
+    bool secondPad = false; // a second controller has been used this game
     int levelWinner = -1;   // in a race: the tower that took this level
     Tower towers[2];
 };

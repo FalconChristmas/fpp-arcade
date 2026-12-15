@@ -638,6 +638,7 @@ bool FPPArcadeGameEffect::menuButton(const std::string &button) {
     if (button.find(" - Pressed") == std::string::npos && button != "Start" && button != "Fire") {
         return false;
     }
+    lastPress = std::chrono::steady_clock::now();
     const bool isStart = button == "Start - Pressed" || button == "Start";
     if (!paused) {
         // The press that created a game is passed on to it by some games
@@ -684,8 +685,9 @@ int32_t FPPArcadeGameEffect::updatePaused() {
         model->setState(PixelOverlayState(PixelOverlayState::PixelState::Disabled));
         return 0;
     }
-    if (std::chrono::steady_clock::now() - pauseTouched >= std::chrono::milliseconds(PAUSE_TIMEOUT_MS)) {
-        LogInfo(VB_PLUGIN, "FPP Arcade: %s left paused, ending it\n", name().c_str());
+    const bool idle = !paused;   // here only because untouched()
+    if (idle || std::chrono::steady_clock::now() - pauseTouched >= std::chrono::milliseconds(PAUSE_TIMEOUT_MS)) {
+        LogInfo(VB_PLUGIN, "FPP Arcade: %s left %s, ending it\n", name().c_str(), idle ? "untouched" : "paused");
         model->clearOverlayBuffer();
         model->flushOverlayBuffer();
         pauseTimedOut = true;
