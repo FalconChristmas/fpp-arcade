@@ -18,8 +18,8 @@ FPPSnake::~FPPSnake() {
 
 class SnakeEffect : public FPPArcadeGameEffect {
 public:
-    SnakeEffect(int sc, int pfw, int pfh, PixelOverlayModel *m)
-        : FPPArcadeGameEffect(m) {
+    SnakeEffect(int sc, int pfw, int pfh, PixelOverlayModel *m, bool twoPlayers = true)
+        : FPPArcadeGameEffect(m), twoPlayers(twoPlayers) {
         // 0/0 keeps the historical behaviour of playing across the whole panel;
         // a configured size is centred on it. The wall Snake draws at cols-1 /
         // rows-1 is therefore the playfield edge, not the panel edge.
@@ -279,9 +279,17 @@ public:
 
         // A and B are the blue snake's: the first press brings it in, then B
         // turns it left and A right - two buttons can't give four directions,
-        // but they can steer, the way light cycles do.
+        // but they can steer, the way light cycles do. With Two Players off
+        // there's no blue snake, and they turn the red one the same way.
         if (GameOn && (button == "A Button - Pressed" || button == "B Button - Pressed")) {
-            if (!duel) {
+            if (!twoPlayers) {
+                const int turn = button == "A Button - Pressed" ? 1 : 3;
+                if (direction == moved) {
+                    direction = (moved + turn) % 4;
+                } else {
+                    queued = (direction + turn) % 4;
+                }
+            } else if (!duel) {
                 joinBlue();
             } else {
                 // Turns are from the way it last moved: two quick presses
@@ -296,17 +304,36 @@ public:
             }
             return;
         }
+        // A second controller's directions ("Left 2": see
+        // FPPSnake::secondControllerButton) bring the blue snake in too, and
+        // then steer it as the first controller's steer the red one.
+        const bool blue = button.find(" 2 - Pressed") != std::string::npos;
         int want = -1;
-        if (button == "Left - Pressed") {
+        if (button == "Left - Pressed" || button == "Left 2 - Pressed") {
             want = 0;
-        } else if (button == "Up - Pressed") {
+        } else if (button == "Up - Pressed" || button == "Up 2 - Pressed") {
             want = 1;
-        } else if (button == "Right - Pressed") {
+        } else if (button == "Right - Pressed" || button == "Right 2 - Pressed") {
             want = 2;
-        } else if (button == "Down - Pressed") {
+        } else if (button == "Down - Pressed" || button == "Down 2 - Pressed") {
             want = 3;
         }
         if (want < 0) {
+            return;
+        }
+        if (blue) {
+            if (!GameOn) {
+                return;
+            }
+            if (!duel) {
+                joinBlue();
+            } else if (direction2 == moved2) {
+                if (want != moved2 && want != (moved2 + 2) % 4) {
+                    direction2 = want;
+                }
+            } else if (want != direction2 && want != (direction2 + 2) % 4) {
+                queued2 = want;
+            }
             return;
         }
         // Against the way it last moved, not the last press: heading right, a
@@ -337,6 +364,7 @@ public:
     // The blue snake, once A or B brings it in, and the duel's result:
     // 0 a tie, 1 red won, 2 blue won.
     bool duel = false;
+    const bool twoPlayers;   // the Two Players setting: off, there's no blue snake
     std::list<std::pair<int, int>> snake2;
     int direction2 = 0, moved2 = 0, queued2 = -1, winner = 0;
 
@@ -371,7 +399,8 @@ void FPPSnake::button(const std::string &button) {
             }
             int pixelScaling = findIntOption("Pixel Scaling", 1);
             effect = new SnakeEffect(pixelScaling,
-                                     findIntOption("Playfield Width", 0), findIntOption("Playfield Height", 0), m);
+                                     findIntOption("Playfield Width", 0), findIntOption("Playfield Height", 0), m,
+                                     twoPlayersOption());
             m->setRunningEffect(effect, 50);
         } else {
             effect->button(button);

@@ -147,7 +147,7 @@ var ARCADE_GAMES = {
                   { name: 'Speed Up', label: 'Seconds to top speed', type: 'number', def: 90, min: 5, max: 1800,
                     hint: 'Seconds of play before the ball is at its fastest.' }, ARCADE_PW, ARCADE_PH] },
     'Snake': { about: 'Eat, grow, and don\'t hit yourself. A second player joins with A or B for a duel.',
-        controls: ['Directions steer', 'A/B: the second snake (B turns left, A right)'], options: [ARCADE_PS, ARCADE_PW, ARCADE_PH] },
+        controls: ['Directions steer', 'A/B: the second snake (B turns left, A right)'], options: [ARCADE_TWO, ARCADE_PS, ARCADE_PW, ARCADE_PH] },
     'Breakout': { about: 'Bat the ball into the bricks, with power-ups.', controls: ['Left/Right move', 'A/B launch or fire'],
         options: [{ name: 'Brick Width', label: 'Brick width', type: 'number', def: 0, min: 0, max: 100, hint: 'LEDs. 0 picks one.' },
                   { name: 'Brick Spacing', label: 'Gap between bricks', type: 'select', def: '1', choices: ARCADE_YESNO, hint: 'Side by side.' },

@@ -65,7 +65,7 @@ Two pages are added to the FPP UI:
 
 ### Two players
 
-In Stacker, Flap, Stick Bridge, Sky Jump, Reindeer Run and Road Race a second player joins by
+In Snake, Stacker, Flap, Stick Bridge, Sky Jump, Reindeer Run and Road Race a second player joins by
 pressing the other control: on one controller, the A/B buttons where the first player has the
 directions. With two controllers, the second one - the one whose name on the Joysticks page ends
 in 2 - is the second player's, with its own directions. Each of those games has a **Two players**
