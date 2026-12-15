@@ -59,6 +59,8 @@ static std::vector<std::string> BUTTONS({
     "Down/Left - Pressed", "Down/Left - Released",
     "Down/Right - Pressed", "Down/Right - Released",
     "Fire - Pressed", "Fire - Released",
+    "A Button - Pressed", "A Button - Released",
+    "B Button - Pressed", "B Button - Released",
     "Select - Pressed", "Select - Released",
     "Start - Pressed", "Start - Released",
 });

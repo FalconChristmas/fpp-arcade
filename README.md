@@ -18,7 +18,7 @@ the games.
 
 All four move by the clock rather than by the frame, so they play at the same speed on any
 model, and each one's size, speed and layout can be set in its options on the Arcade Games
-page (hover over an option for what it does). With no options set they size themselves to
+page, which explains each option under it. With no options set they size themselves to
 the model.
 
 ### Choosing, starting and pausing
@@ -37,7 +37,8 @@ panel (128 x 64 and up) the letters are drawn two or three times the size.
 
 ## Installation
 
-Install from **Content Setup → Plugins** in the FPP web UI, then restart FPPD.
+Install from **Content Setup → Plugins** in the FPP web UI. FPP loads it straight away; after
+an update, FPP before 10.3 asks for an FPPD restart to load the new version.
 
 ## Configuration
 
@@ -53,20 +54,21 @@ Two pages are added to the FPP UI:
 
 The plugin registers three FPP Commands:
 
-- **FPP Arcade Select Game** — select the game at a given row number on an overlay model.
+- **FPP Arcade Select Game** — select a game on an overlay model by its number.
   `Game` is the number shown on the game on the Arcade Games setup page (its place in the list), and
-  `Target` is the game's overlay model. The selected game starts on the next directional
+  `Target` is the game's overlay model. The selected game starts on the next
   button press.
-- **FPP Arcade Button** — deliver a button press/release (Up, Down, Left, Right, Fire, Select, Start).
+- **FPP Arcade Button** — deliver a button press/release (the directions and diagonals, Fire,
+  A, B, Select, Start).
 - **FPP Arcade Axis** — deliver an analog axis position.
 
 Wire these to GPIO inputs, the joystick page, or any other FPP event source to provide controls.
 
 For example, to give each game its own physical button on a podium, create an
-**FPP Arcade Select Game** command for each button with `Game` set to that game's row
+**FPP Arcade Select Game** command for each button with `Game` set to that game's
 number and `Target` set to its model, then assign each GPIO input to the matching
-command. A button labeled "Break Out" wired to `Game: 3` selects row 3; the next
-directional button press starts that game.
+command. A button labeled "Break Out" wired to `Game: 3` selects game 3; the next
+button press starts it.
 
 ## License
 

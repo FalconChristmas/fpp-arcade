@@ -83,7 +83,9 @@ function SaveJoystickInputs() {
     
 }
 var GPMAPPING = {
+    "0": "A Button",
     "1": "Fire",
+    "2": "B Button",
     "8": "Select",
     "9": "Start",
     "11": "Up",

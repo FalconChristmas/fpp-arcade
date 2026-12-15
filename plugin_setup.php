@@ -6,10 +6,26 @@
 // takes, so the page keeps the list in file order.
 $cfgFile = $settings['configDirectory'] . "/plugin.fpp-arcade.json";
 $arcadeConfig = ["games" => []];
+// fppd reads the file leniently (a BOM, comments and trailing commas all
+// load), PHP doesn't. A file fppd plays but this page can't read must not be
+// shown as an empty list, or the next Save would replace every game in it.
+$arcadeLoadError = "";
 if (file_exists($cfgFile)) {
-    $saved = json_decode(file_get_contents($cfgFile), true);
-    if (is_array($saved) && isset($saved["games"]) && is_array($saved["games"])) {
-        $arcadeConfig = $saved;
+    $raw = file_get_contents($cfgFile);
+    if (substr($raw, 0, 3) === "\xEF\xBB\xBF") {
+        $raw = substr($raw, 3);
+    }
+    if (trim($raw) !== "") {
+        $saved = json_decode($raw, true);
+        if (!is_array($saved)) {
+            $arcadeLoadError = "config/plugin.fpp-arcade.json could not be read (" . json_last_error_msg() .
+                "). Fix or remove the file; this page won't save over it.";
+        } else {
+            if (!isset($saved["games"]) || !is_array($saved["games"])) {
+                $saved["games"] = [];
+            }
+            $arcadeConfig = $saved;
+        }
     }
 }
 $pluginName = basename(dirname(__FILE__));
@@ -69,7 +85,7 @@ Saving applies straight away, without restarting FPP, and stops any game being p
 <div id="arcadeStatus" class="arcadeStatus">Checking...</div>
 
 <div>
-    <input type="button" value="Save" class="buttons genericButton" onclick="arcadeSave();">
+    <input type="button" id="arcadeSaveButton" value="Save" class="buttons genericButton" onclick="arcadeSave();">
     <span id="arcadeDirty" class="arcadeDirty">Unsaved changes</span>
     <span id="arcadeError" class="arcadeError"></span>
 </div>
@@ -89,7 +105,11 @@ Saving applies straight away, without restarting FPP, and stops any game being p
 
 <script>
 var arcadeConfig = <?= json_encode($arcadeConfig) ?>;
+var ARCADE_LOAD_ERROR = <?= json_encode($arcadeLoadError) ?>;
 var arcadeModels = [];
+// Edits made, and how many of them the file has. Counting rather than a flag
+// means an edit made while a Save is on its way still counts as unsaved.
+var arcadeEdits = 0, arcadeSavedEdits = 0;
 
 // Every game, what it is, how it's played, and its options. Option names are
 // what the game reads from the config, so they can't change (Tetris's
@@ -102,8 +122,8 @@ var ARCADE_YESNO = [['1', 'Yes'], ['0', 'No']];
 
 var ARCADE_GAMES = {
     'Tetris': { about: 'Falling blocks.', controls: ['Left/Right move', 'Up or A rotate', 'B rotate back', 'Down faster'],
-        options: [{ name: 'Rows', label: 'Rows', type: 'number', def: 20, min: 0, max: 50, hint: '0 fills the model.' },
-                  { name: 'Colums', label: 'Columns', type: 'number', def: 11, min: 0, max: 30, hint: '0 fills the model.' }, ARCADE_PS] },
+        options: [{ name: 'Rows', label: 'Rows', type: 'number', def: 20, min: 0, max: 500, hint: '0, or more than fit, fills the model.' },
+                  { name: 'Colums', label: 'Columns', type: 'number', def: 11, min: 0, max: 500, hint: '0, or more than fit, fills the model.' }, ARCADE_PS] },
     'Pong': { about: 'Two paddles, one ball.', controls: ['Up/Down: player 1', 'Left/Right or B/A: player 2 (see Controls)'],
         options: [ARCADE_PS,
                   { name: 'Controls', label: 'Controls', type: 'select', def: '1',
@@ -117,14 +137,14 @@ var ARCADE_GAMES = {
     'Snake': { about: 'Eat, grow, and don\'t hit yourself. A second player joins with A or B for a duel.',
         controls: ['Directions steer', 'A/B: the second snake (B turns left, A right)'], options: [ARCADE_PS, ARCADE_PW, ARCADE_PH] },
     'Breakout': { about: 'Bat the ball into the bricks, with power-ups.', controls: ['Left/Right move', 'A/B launch or fire'],
-        options: [{ name: 'Brick Width', label: 'Brick width', type: 'number', def: 0, min: 0, max: 10, hint: 'LEDs. 0 picks one.' },
+        options: [{ name: 'Brick Width', label: 'Brick width', type: 'number', def: 0, min: 0, max: 100, hint: 'LEDs. 0 picks one.' },
                   { name: 'Brick Spacing', label: 'Gap between bricks', type: 'select', def: '1', choices: ARCADE_YESNO, hint: 'Side by side.' },
                   { name: 'Row Gap', label: 'Gap between rows', type: 'select', def: '0', choices: ARCADE_YESNO,
                     hint: 'No stacks the rows edge to edge, with taller bricks where they fit, under an open strip the ball can get into.' },
                   { name: 'Space Above', label: 'Space above bricks', type: 'number', def: 3, min: 0, max: 50,
                     hint: 'LEDs open above the top row when rows are stacked.' },
-                  { name: 'Max Bricks', label: 'Most bricks per row', type: 'number', def: 0, min: 0, max: 100, hint: '0 uses each level\'s own.' },
-                  { name: 'Paddle Width', label: 'Paddle width', type: 'number', def: 0, min: 0, max: 100, hint: 'LEDs. 0 picks one.' },
+                  { name: 'Max Bricks', label: 'Most bricks per row', type: 'number', def: 0, min: 0, max: 500, hint: '0 uses each level\'s own.' },
+                  { name: 'Paddle Width', label: 'Paddle width', type: 'number', def: 0, min: 0, max: 500, hint: 'LEDs. 0 picks one.' },
                   { name: 'Ball Speed', label: 'Ball speed', type: 'number', def: 0.8, min: 0.1, max: 5, step: 0.1, hint: '0.8 is normal.' },
                   { name: 'Top Speed', label: 'Fastest ball', type: 'number', def: 1.3, min: 1, max: 5, step: 0.1,
                     hint: 'Each level is 10% faster (the paddle too), up to this many times level 1.' },
@@ -144,24 +164,56 @@ function arcadeOpt(g, name) {
 }
 
 // Every game gets every option its form shows, filled from the saved value or
-// the default. Options the form doesn't know are kept as they were.
+// the default. A number option that is blank or not a number (an older page
+// saved a cleared box as "") is what the game reads as its default, so it is
+// shown as that. Options the form doesn't know are kept as they were.
 function arcadeNormalise(g) {
     var def = ARCADE_GAMES[g.game];
     g.options = g.options || [];
     if (!g.overlay) g.overlay = 'Overwrite';
     if (def) {
         def.options.forEach(function (o) {
-            if (arcadeOpt(g, o.name) === undefined) {
+            var v = arcadeOpt(g, o.name);
+            if (v === undefined) {
                 g.options.push({ name: o.name, value: String(o.def) });
+            } else if (o.type === 'number' && (v === null || String(v).trim() === '' || isNaN(Number(v)))) {
+                arcadeSetOpt(g, o.name, String(o.def));
             }
         });
     }
     return g;
 }
 
-function arcadeSetDirty(d) { $('#arcadeDirty').toggle(d); }
+function arcadeSetOpt(g, name, v) {
+    var o = g.options.filter(function (x) { return x.name === name; });
+    if (o.length) o[0].value = v; else g.options.push({ name: name, value: v });
+}
 
-function arcadeRender() {
+function arcadeIsDirty() { return arcadeEdits !== arcadeSavedEdits; }
+function arcadeShowDirty() { $('#arcadeDirty').toggle(arcadeIsDirty()); }
+function arcadeChanged() { arcadeEdits++; arcadeShowDirty(); }
+
+// Redrawing replaces every card, so put the keyboard focus back on the control
+// that had it (in card focusIndex, when the card moved).
+var ARCADE_FOCUSABLE = ['gModel', 'gEnabled', 'gOverlay', 'gPlay', 'gUp', 'gDown', 'gDelete', 'gOpt'];
+function arcadeRender(focusIndex) {
+    var focus = null, a = document.activeElement;
+    if (a && $(a).closest('#arcadeGames .game').length) {
+        var cls = ARCADE_FOCUSABLE.filter(function (c) { return $(a).hasClass(c); })[0];
+        if (cls) {
+            focus = { i: focusIndex !== undefined ? focusIndex : arcadeIndex(a), cls: cls, name: $(a).data('name') };
+        }
+    }
+    arcadeDraw();
+    if (focus) {
+        var el = $('#arcadeGames .game[data-i="' + focus.i + '"] .' + focus.cls).filter(function () {
+            return focus.name === undefined || $(this).data('name') === focus.name;
+        }).first();
+        if (el.length && !el.prop('disabled')) el.trigger('focus');
+    }
+}
+
+function arcadeDraw() {
     var html = '', games = arcadeConfig.games;
     games.forEach(function (g, i) {
         var def = ARCADE_GAMES[g.game];
@@ -171,7 +223,7 @@ function arcadeRender() {
         html += '<span class="gameNum" title="Its number for FPP Arcade Select Game">' + (i + 1) + '</span>';
         html += '<span class="gameName">' + arcadeEsc(g.game) + '</span>';
         html += '<label>on <select class="gModel">' + models.map(function (m) {
-                    return '<option' + (g.model === m ? ' selected' : '') + '>' + arcadeEsc(m) + '</option>';
+                    return '<option value="' + arcadeEsc(m) + '"' + (g.model === m ? ' selected' : '') + '>' + arcadeEsc(m) + '</option>';
                 }).join('') + '</select></label>';
         html += '<label><input type="checkbox" class="gEnabled"' + (g.enabled ? ' checked' : '') + '> Enabled</label>';
         html += '<label>Overlay <select class="gOverlay">' +
@@ -179,7 +231,7 @@ function arcadeRender() {
                     return '<option' + (g.overlay === o ? ' selected' : '') + '>' + o + '</option>';
                 }).join('') + '</select></label>';
         html += '<span class="spacer"></span>';
-        html += '<button type="button" class="buttons gPlay" title="Start it on the model (save first)"' + (g.enabled ? '' : ' disabled') + '><i class="fas fa-play"></i> Play</button>';
+        html += '<button type="button" class="buttons gPlay" title="Start it on the model (save first)"' + (g.enabled && def ? '' : ' disabled') + '><i class="fas fa-play"></i> Play</button>';
         html += '<button type="button" class="buttons gUp" title="Move up"' + (i === 0 ? ' disabled' : '') + '><i class="fas fa-chevron-up"></i></button>';
         html += '<button type="button" class="buttons gDown" title="Move down"' + (i === games.length - 1 ? ' disabled' : '') + '><i class="fas fa-chevron-down"></i></button>';
         html += '<button type="button" class="buttons gDelete" title="Remove"><i class="fas fa-trash"></i></button>';
@@ -224,42 +276,50 @@ function arcadeMove(i, dir) {
     var games = arcadeConfig.games, j = i + dir;
     if (j < 0 || j >= games.length) return;
     var t = games[i]; games[i] = games[j]; games[j] = t;
-    arcadeSetDirty(true);
-    arcadeRender();
+    arcadeChanged();
+    arcadeRender(j);
 }
 
 $('#arcadeGames').on('change', '.gEnabled', function () {
     arcadeConfig.games[arcadeIndex(this)].enabled = this.checked;
-    arcadeSetDirty(true);
+    arcadeChanged();
     arcadeRender();
 }).on('change', '.gOverlay', function () {
     arcadeConfig.games[arcadeIndex(this)].overlay = $(this).val();
-    arcadeSetDirty(true);
+    arcadeChanged();
 }).on('change', '.gModel', function () {
     arcadeConfig.games[arcadeIndex(this)].model = $(this).val();
-    arcadeSetDirty(true);
+    arcadeChanged();
     arcadeRender();
 }).on('change input', '.gOpt', function () {
-    var g = arcadeConfig.games[arcadeIndex(this)], name = $(this).data('name'), v = String($(this).val());
-    var o = g.options.filter(function (x) { return x.name === name; });
-    if (o.length) o[0].value = v; else g.options.push({ name: name, value: v });
-    arcadeSetDirty(true);
+    arcadeSetOpt(arcadeConfig.games[arcadeIndex(this)], $(this).data('name'), String($(this).val()));
+    arcadeChanged();
 }).on('click', '.gUp', function () { arcadeMove(arcadeIndex(this), -1); })
   .on('click', '.gDown', function () { arcadeMove(arcadeIndex(this), 1); })
   .on('click', '.gDelete', function () {
     var i = arcadeIndex(this);
     if (!confirm('Remove ' + arcadeConfig.games[i].game + ' from ' + arcadeConfig.games[i].model + '? The games after it move up a number.')) return;
     arcadeConfig.games.splice(i, 1);
-    arcadeSetDirty(true);
+    arcadeChanged();
     arcadeRender();
 }).on('click', '.gPlay', function () {
-    if ($('#arcadeDirty').is(':visible')) {
+    $('#arcadeError').text('');
+    if (arcadeIsDirty()) {
         $('#arcadeError').text('Save first, so the game has your changes.');
         return;
     }
     var i = arcadeIndex(this), g = arcadeConfig.games[i];
-    // Pick it, then press Start - the same as a player would.
+    // Pick it, then press Start - the same as a player would. Selecting the
+    // game already being played leaves it running, and Start would then pause
+    // it, so Start is only pressed when the model isn't running a game.
     arcadeCommand('FPP Arcade Select Game', [String(i + 1), g.model]).then(function () {
+        return $.ajax({ url: 'api/overlays/model/' + encodeURIComponent(g.model), dataType: 'json', timeout: 5000 })
+            .then(function (d) { return d; }, function () { return $.Deferred().resolve(null); });
+    }).then(function (d) {
+        if (d && typeof d === 'object' && d.effectRunning && d.effectName && d.effectName !== 'ArcadeTitle') {
+            $('#arcadeError').text(g.model + ' is already running ' + d.effectName + '. Start on its controller pauses it.');
+            return;
+        }
         return arcadeCommand('FPP Arcade Button', ['Start - Pressed', g.model]);
     }).always(function () {
         setTimeout(arcadeRefresh, 500);
@@ -267,21 +327,32 @@ $('#arcadeGames').on('change', '.gEnabled', function () {
     });
 });
 
+// POST, as GET api/command/... is deprecated, and a model name in the path
+// has '+' turned into a space on its way to fppd.
 function arcadeCommand(command, args) {
-    return $.get('api/command/' + [command].concat(args).map(encodeURIComponent).join('/'))
-        .fail(function () { $('#arcadeError').text('FPP did not respond to ' + command + '.'); });
+    return $.ajax({ type: 'POST', url: 'api/command', contentType: 'application/json',
+                    data: JSON.stringify({ command: command, args: args }), timeout: 10000 })
+        .fail(function (xhr) {
+            var why = xhr && xhr.responseText ? $.trim(String(xhr.responseText)).substring(0, 200) : '';
+            $('#arcadeError').text(why ? command + ': ' + why : 'FPP did not respond to ' + command + '.');
+        });
 }
 
+// Only what the games can't use: blank, not a number, a fraction where they
+// read a whole number, or out of range. Disabled games aren't played, so they
+// don't stop a Save.
 function arcadeValidate() {
     var bad = '';
     arcadeConfig.games.forEach(function (g, i) {
         var def = ARCADE_GAMES[g.game];
-        if (!def) return;
+        if (!def || !g.enabled) return;
         def.options.forEach(function (o) {
             if (o.type !== 'number' || bad) return;
-            var v = parseFloat(arcadeOpt(g, o.name));
-            if (isNaN(v) || v < o.min || v > o.max) {
-                bad = (i + 1) + ' ' + g.game + ': ' + o.label + ' must be between ' + o.min + ' and ' + o.max + '.';
+            var s = String(arcadeOpt(g, o.name)).trim(), v = Number(s);
+            var whole = !o.step;
+            if (s === '' || isNaN(v) || (whole && !/^-?\d+$/.test(s)) || v < o.min || v > o.max) {
+                bad = (i + 1) + ' ' + g.game + ': ' + o.label + ' must be ' + (whole ? 'a whole number ' : '') +
+                      'between ' + o.min + ' and ' + o.max + '.';
             }
         });
     });
@@ -289,14 +360,25 @@ function arcadeValidate() {
 }
 
 function arcadeSave() {
+    if (ARCADE_LOAD_ERROR) {
+        $('#arcadeError').text(ARCADE_LOAD_ERROR);
+        return;
+    }
     var bad = arcadeValidate();
     $('#arcadeError').text(bad);
     if (bad) return;
+    var sent = arcadeEdits;
     $.ajax({
         type: 'POST', url: 'api/configfile/plugin.fpp-arcade.json', contentType: 'application/json',
-        data: JSON.stringify(arcadeConfig, null, 2), processData: false
-    }).done(function () {
-        arcadeSetDirty(false);
+        data: JSON.stringify(arcadeConfig, null, 2), processData: false, dataType: 'json'
+    }).done(function (data) {
+        // FPP answers a file it couldn't write with 200 and Status "Error".
+        if (!data || data.Status !== 'OK') {
+            $('#arcadeError').text('Could not save the settings' + (data && data.Message ? ': ' + data.Message : '.'));
+            return;
+        }
+        arcadeSavedEdits = sent;
+        arcadeShowDirty();
         $.jGrowl('Arcade games saved and loaded', { themeState: 'success' });
         setTimeout(arcadeRefresh, 600);
     }).fail(function () {
@@ -308,48 +390,72 @@ function arcadeAdd() {
     var game = $('#arcadeAddGame').val(), model = $('#arcadeAddModel').val();
     if (!game || !model) return;
     arcadeConfig.games.push(arcadeNormalise({ enabled: true, game: game, model: model, overlay: 'Overwrite', options: [] }));
-    arcadeSetDirty(true);
+    arcadeChanged();
     arcadeRender();
     $('html, body').animate({ scrollTop: $('#arcadeGames .game').last().offset().top - 80 }, 300);
 }
 
-// What each model with games is doing now, from FPP.
+// What each model with games is doing now, from FPP. One round of requests at
+// a time, each with a timeout, so a stuck fppd can't fill the browser's
+// connections to FPP and hold up Save and every other FPP page.
+var arcadeRefreshBusy = false;
 function arcadeRefresh() {
     var names = [];
     arcadeConfig.games.forEach(function (g) { if (names.indexOf(g.model) < 0) names.push(g.model); });
     if (!names.length) {
         $('#arcadeStatus').text('No games are set up yet.');
-        return;
+        return $.Deferred().resolve();
     }
-    $.when.apply($, names.map(function (m) {
-        return $.get('api/overlays/model/' + encodeURIComponent(m)).then(function (d) { return d; }, function () { return $.Deferred().resolve(null); });
+    if (arcadeRefreshBusy) return $.Deferred().resolve();
+    arcadeRefreshBusy = true;
+    var failed = false;
+    return $.when.apply($, names.map(function (m) {
+        return $.ajax({ url: 'api/overlays/model/' + encodeURIComponent(m), dataType: 'json', timeout: 5000 })
+            .then(function (d) { return d; }, function (xhr) {
+                if (!xhr || xhr.status === 0 || xhr.status >= 500) failed = true;
+                return $.Deferred().resolve(null);
+            });
     })).done(function () {
         var results = Array.prototype.slice.call(arguments);
         var html = '';
         names.forEach(function (m, k) {
             var d = results[k], what;
-            if (!d || typeof d !== 'object') what = 'not found';
+            if (failed && !d) what = 'FPP is not responding';
+            else if (!d || typeof d !== 'object') what = 'not found';
             else if (d.effectRunning && d.effectName) what = d.effectName === 'ArcadeTitle' ? 'showing a game title'
                 : (ARCADE_GAMES[d.effectName] ? 'playing ' : 'running ') + d.effectName;
             else what = d.isActive ? 'on, nothing running' : 'off';
             html += '<div><b>' + arcadeEsc(m) + '</b>' + arcadeEsc(what) + '</div>';
         });
         $('#arcadeStatus').html(html);
-    });
+    }).always(function () { arcadeRefreshBusy = false; });
 }
 
-$.get('api/models').done(function (data) {
+// The next poll starts 3 s after the last one finished, and not while the tab
+// is hidden.
+function arcadePoll() {
+    var again = function () { setTimeout(arcadePoll, 3000); };
+    if (document.hidden) { again(); return; }
+    arcadeRefresh().always(again);
+}
+
+$.ajax({ url: 'api/models', dataType: 'json', timeout: 10000 }).done(function (data) {
     arcadeModels = (data || []).map(function (m) { return m.Name; });
+}).fail(function () {
+    $('#arcadeError').text('Could not read the Pixel Overlay Models from FPP; reload the page to try again.');
 }).always(function () {
     arcadeConfig.games.forEach(arcadeNormalise);
     $('#arcadeAddGame').html(Object.keys(ARCADE_GAMES).map(function (g) { return '<option>' + arcadeEsc(g) + '</option>'; }).join(''));
-    $('#arcadeAddModel').html(arcadeModels.map(function (m) { return '<option>' + arcadeEsc(m) + '</option>'; }).join(''));
+    $('#arcadeAddModel').html(arcadeModels.map(function (m) { return '<option value="' + arcadeEsc(m) + '">' + arcadeEsc(m) + '</option>'; }).join(''));
     arcadeRender();
-    arcadeRefresh();
-    setInterval(arcadeRefresh, 3000);
+    if (ARCADE_LOAD_ERROR) {
+        $('#arcadeError').text(ARCADE_LOAD_ERROR);
+        $('#arcadeSaveButton').prop('disabled', true);
+    }
+    arcadePoll();
 });
 
 window.addEventListener('beforeunload', function (e) {
-    if ($('#arcadeDirty').is(':visible')) { e.preventDefault(); e.returnValue = ''; }
+    if (arcadeIsDirty()) { e.preventDefault(); e.returnValue = ''; }
 });
 </script>
