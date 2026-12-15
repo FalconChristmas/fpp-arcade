@@ -48,6 +48,16 @@ extern "C" {
 #include "FPPSnake.h"
 #include "FPPBreakout.h"
 #include "FPPSimpleGames.h"
+#include "FPPFrogger.h"
+#include "FPPMazeChase.h"
+#include "FPPBarrelClimb.h"
+#include "FPPStarDefenders.h"
+#include "FPPAsteroidOrbit.h"
+#include "FPPStickBridge.h"
+#include "FPPSkyJump.h"
+#include "FPPReindeerRun.h"
+#include "FPPRoadRace.h"
+#include "FPPSnowballFight.h"
 
 
 static std::vector<std::string> BUTTONS({
@@ -332,6 +342,36 @@ public:
         }
         if (game == "Breakout") {
             return new FPPBreakout(config);
+        }
+        if (game == "Frogger") {
+            return new FPPFrogger(config);
+        }
+        if (game == "Maze Chase") {
+            return new FPPMazeChase(config);
+        }
+        if (game == "Barrel Climb") {
+            return new FPPBarrelClimb(config);
+        }
+        if (game == "Star Defenders") {
+            return new FPPStarDefenders(config);
+        }
+        if (game == "Asteroid Orbit") {
+            return new FPPAsteroidOrbit(config);
+        }
+        if (game == "Stick Bridge") {
+            return new FPPStickBridge(config);
+        }
+        if (game == "Sky Jump") {
+            return new FPPSkyJump(config);
+        }
+        if (game == "Reindeer Run") {
+            return new FPPReindeerRun(config);
+        }
+        if (game == "Road Race") {
+            return new FPPRoadRace(config);
+        }
+        if (game == "Snowball Fight") {
+            return new FPPSnowballFight(config);
         }
         if (game == "Stacker") {
             return new FPPStacker(config);

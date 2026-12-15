@@ -538,7 +538,7 @@ const std::string &FPPStacker::getName() {
 }
 void FPPStacker::button(const std::string &button) {
     startOrForward<StackerEffect>(modelName, findOption("overlay", "Overwrite"), button,
-                                  std::clamp(findIntOption("Pixel Scaling", 0), 0, 20));
+                                  pixelScaleOption());
 }
 
 // ======================================================================== Flap
@@ -898,7 +898,7 @@ const std::string &FPPFlap::getName() {
 }
 void FPPFlap::button(const std::string &button) {
     startOrForward<FlapEffect>(modelName, findOption("overlay", "Overwrite"), button,
-                               std::clamp(findIntOption("Pixel Scaling", 0), 0, 20));
+                               pixelScaleOption());
 }
 
 // ======================================================================== Light Memory
@@ -1041,5 +1041,5 @@ const std::string &FPPLightMemory::getName() {
 }
 void FPPLightMemory::button(const std::string &button) {
     startOrForward<LightMemoryEffect>(modelName, findOption("overlay", "Overwrite"), button,
-                                      std::clamp(findIntOption("Pixel Scaling", 0), 0, 20));
+                                      pixelScaleOption());
 }

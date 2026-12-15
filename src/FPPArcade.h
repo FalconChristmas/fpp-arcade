@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <list>
 #include <string>
 #include <vector>
@@ -78,6 +79,16 @@ public:
     // An option as a whole number; def if it isn't set or isn't a number.
     int findIntOption(const std::string &s, int def);
     float findFloatOption(const std::string &s, float def);
+    // The Extra Life setting of the games with levels and lives: a life for
+    // every so many levels (waves, sectors) cleared, 0 for none.
+    int extraLifeOption() { return std::clamp(findIntOption("Extra Life", 3), 0, 99); }
+    // The two sizing options. 0 fills the model; see
+    // FPPArcadeGameEffect::setPlayfield().
+    int playfieldWidthOption()  { return findIntOption("Playfield Width", 0); }
+    int playfieldHeightOption() { return findIntOption("Playfield Height", 0); }
+    // Pixel Scaling for the games drawn on an ArcadeCanvas: 0 is Automatic
+    // (see arcadeGameScale()).
+    int pixelScaleOption() { return std::clamp(findIntOption("Pixel Scaling", 0), 0, 20); }
 
     int getIdx() const { return idx; };
     void setIdx(int i) { idx = i; }
@@ -131,6 +142,16 @@ public:
     // it's complete.
     void beginFrame();
     void endFrame();
+
+    // Extra lives (the Extra Life setting): whether clearing a level, with
+    // `cleared` levels cleared in all, earns one - every `every` levels. The
+    // games give it as play starts on the next level, and its icon blinks
+    // for LIFE_BLINK_SECS. Lives are shown the same way in every game: the
+    // spare ones, waiting after the one being played, so the last life shows
+    // none.
+    static bool earnsExtraLife(int every, int cleared) { return every > 0 && cleared > 0 && cleared % every == 0; }
+    static constexpr float LIFE_BLINK_SECS = 2.4f;
+    static bool lifeBlinkOff(float t) { return t > 0 && std::fmod(t, 0.3f) < 0.15f; }
 
     // A game's own button() calls menuButton() first, while a game is on, and
     // does nothing more with a press it returns true for: Start, which opens
