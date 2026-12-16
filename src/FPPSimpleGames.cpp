@@ -42,8 +42,10 @@ public:
     // pixelScale: LEDs to a game pixel (arcadeGameScale()). W and H are the
     // game's size, the model's divided by it, and the letters drawn with the
     // default scale (no PanelTransform, no scl) are in game pixels too.
-    // The Two Players setting, for the games a second player can join.
-    bool twoPlayers = true;
+    // The Two Players setting, for the games a second player can join: 0 no,
+    // 1 sharing one controller, 2 a controller each (the second one's presses
+    // come with " 2" after the button's name; see arcadePlayerOf()).
+    int twoPlayers = 1;
 
     SimpleGameEffect(PixelOverlayModel *m, int pixelScale = 1)
         : FPPArcadeGameEffect(m), rng(std::random_device{}()) {
@@ -58,6 +60,10 @@ public:
         if (b.size() > PRESSED.size() && b.compare(b.size() - PRESSED.size(), PRESSED.size(), PRESSED) == 0) {
             std::lock_guard<std::mutex> l(pressLock);
             presses.push_back(b.substr(0, b.size() - PRESSED.size()));
+        } else if (b == "Fire") {
+            // A bare "Fire" is a press too, as it is for the pause menu.
+            std::lock_guard<std::mutex> l(pressLock);
+            presses.push_back(b);
         }
     }
 
@@ -148,7 +154,7 @@ private:
 // the first Stacker row before you've seen it move); after that presses play.
 template <typename EFFECT>
 static void startOrForward(const std::string &modelName, const std::string &overlay, const std::string &button,
-                           int scaleSetting, bool twoPlayers = true) {
+                           int scaleSetting, int twoPlayers = 1) {
     PixelOverlayModel *m = PixelOverlayManager::INSTANCE.getModel(modelName);
     if (m == nullptr) {
         return;
@@ -201,29 +207,23 @@ private:
         bool out = false;   // missed: out of this level
     };
 
-    // Which control a press is: the directions (0) or the buttons (1).
+    // Which control a press is: the directions (0), a dance mat's corners
+    // among them, or the buttons (1).
     static int control(const std::string &name) {
-        if (name == "Up" || name == "Down" || name == "Left" || name == "Right") {
+        if (name == "Up" || name == "Down" || name == "Left" || name == "Right" ||
+            name == "Up/Left" || name == "Up/Right" || name == "Down/Left" || name == "Down/Right") {
             return 0;
         }
         if (name == "A Button" || name == "B Button" || name == "Fire" || name == "Fire Button") {
             return 1;
         }
-        if (name.ends_with(" 2")) {
-            return 2;   // anything on a second controller (FPPStacker::secondControllerButton)
-        }
         return -1;
     }
-    // Which player a control is. On one controller the directions and the
-    // buttons are a player each; once a second controller has been used, it
-    // is the second player's and the whole of the first one the first's.
-    int player(int ctl) const { return secondPad ? (ctl == 2 ? 1 : 0) : std::min(ctl, 1); }
 
     void reset() override {
         level = 1;
         race = false;
         owner = -1;
-        secondPad = false;
         towers[0] = Tower();
         towers[1] = Tower();
         startLevel();
@@ -287,20 +287,22 @@ private:
     // other control at the start of a level (its title, or before the first
     // drop) makes it a race: the directions drop on the left tower and the
     // buttons on the right, first to the top takes the level, and the first
-    // to two levels wins. With Two Players off there's no race, and both
-    // controls drop the one tower.
+    // to two levels wins. With a controller each, it is the other controller
+    // that makes it a race, and the first controller drops on the left tower
+    // and the second on the right, with any of their controls. With Two
+    // Players off there's no race, and every control drops the one tower.
     void onPress(const std::string &name) override {
-        const int ctl = control(name);
+        std::string n = name;
+        const int pad = arcadePlayerOf(n);
+        const int ctl = control(n);
         if (ctl < 0) {
             return;
         }
-        if (ctl == 2) {
-            secondPad = true;
-        }
+        const int who = twoPlayers == 2 ? pad : ctl;
         if (!race) {
             if (owner < 0) {
-                owner = ctl;
-            } else if (player(ctl) != player(owner) && twoPlayers) {
+                owner = who;
+            } else if (who != owner && twoPlayers) {
                 if (phase == Phase::Intro || (phase == Phase::Play && towers[0].stack.empty())) {
                     race = true;
                     towers[0].score = towers[1].score = 0;
@@ -315,7 +317,7 @@ private:
             return;
         }
         if (phase == Phase::Play) {
-            drop(player(ctl));
+            drop(who);
         }
     }
 
@@ -544,8 +546,7 @@ private:
     int layerH = 2, goal = 11, level = 1;
     float phaseT = 0;
     bool race = false;
-    int owner = -1;         // alone: the control that plays (0 directions, 1 buttons, 2 a second controller)
-    bool secondPad = false; // a second controller has been used this game
+    int owner = -1;         // alone: who plays (the control, 0 directions or 1 buttons; with a controller each, 0 the first or 1 the second)
     int levelWinner = -1;   // in a race: the tower that took this level
     Tower towers[2];
 };
@@ -577,7 +578,9 @@ private:
         bool passedBy[2];
     };
     // Two birds, one per control: Up flies the yellow one, A or B (or Fire)
-    // the blue one. Whoever flaps first starts the game; the other bird joins
+    // the blue one. With a controller each, any of those on the first
+    // controller flies the yellow one and on the second the blue one.
+    // Whoever flaps first starts the game; the other bird joins
     // whenever its control is first pressed, in a safe spot, blinking while
     // it can't be hit. Each has its own score, and the game is over when
     // every bird that joined has crashed. One bird plays exactly as Flap
@@ -611,16 +614,20 @@ private:
     bool flying() const { return birds[0].joined || birds[1].joined; }
 
     void onPress(const std::string &name) override {
+        std::string n = name;
+        const int pad = arcadePlayerOf(n);
         int who = -1;
-        if (name == "Up") {
+        if (n == "Up" || n == "Up/Left" || n == "Up/Right") {   // a dance mat's upper corners are Up too
             who = 0;
-        } else if (name == "A Button" || name == "B Button" || name == "Fire" || name == "Fire Button") {
+        } else if (n == "A Button" || n == "B Button" || n == "Fire" || n == "Fire Button") {
             who = 1;
         }
         if (who < 0) {
             return;
         }
-        if (!twoPlayers) {
+        if (twoPlayers == 2) {
+            who = pad;   // a controller each: whichever of them it flapped with
+        } else if (!twoPlayers) {
             who = 0;   // one bird, and every flap is its
         }
         Bird &b = birds[who];
@@ -632,6 +639,12 @@ private:
             b.safeT = first ? 0.0f : 1.5f;
             if (!first) {
                 b.y = H / 2.0f;
+            }
+            // The pipes already behind it aren't ones it flew through.
+            for (auto &p : pipes) {
+                if (p.x + 1 < b.x) {
+                    p.passedBy[who] = true;
+                }
             }
         } else if (!b.alive) {
             return;   // crashed: out until the next game

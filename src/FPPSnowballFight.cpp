@@ -33,6 +33,9 @@ using ArcadeCanvas::RGB;
 // plays green, and at the start of each of its turns A takes the team over
 // for a second player (not with the Two Players setting off). A person who
 // stops playing for a turn hands their team to the computer the same way.
+// With Two Players set to two controllers, red is the first controller's and
+// green the second's: only its own controller counts on a team's turn, and
+// any press from it at the start of the computer's turn takes the team over.
 //
 // Everything is in LEDs and seconds, and the flight is stepped at a fixed
 // rate, so the computer's practice throws come out exactly as real ones do.
@@ -77,8 +80,35 @@ const char *const NAME[2] = {"RED", "GREEN"};
 const RGB SKIN = {0.9f, 0.55f, 0.38f};
 const RGB POM = {1.0f, 1.0f, 1.0f};
 
-// Held buttons, as bits: the D-pad's, then A and B.
+// What's held and pressed, as bits: the D-pad's directions, then A and B.
 enum : uint32_t { LEFT = 1, RIGHT = 2, UP = 4, DOWN = 8, A_BTN = 16, B_BTN = 32 };
+// The buttons themselves, and what each one holds. They are kept a bit each
+// (bit i is BUTTONS[i]), so letting go of a diagonal leaves a direction that
+// is still held by its own button: Up/Left to Left on a dance mat keeps Left.
+constexpr int N_BUTTONS = 10;
+const char *const BUTTONS[N_BUTTONS] = {"Left", "Right", "Up", "Down", "Up/Left", "Up/Right", "Down/Left", "Down/Right",
+                                        "A Button", "B Button"};
+const uint32_t HOLDS[N_BUTTONS] = {LEFT, RIGHT, UP, DOWN, UP | LEFT, UP | RIGHT, DOWN | LEFT, DOWN | RIGHT, A_BTN, B_BTN};
+// The buttons, of those in `buttons`, that hold any of `dirs`.
+uint32_t buttonsHolding(uint32_t buttons, uint32_t dirs) {
+    uint32_t out = 0;
+    for (int i = 0; i < N_BUTTONS; ++i) {
+        if ((buttons & (1u << i)) && (HOLDS[i] & dirs)) {
+            out |= 1u << i;
+        }
+    }
+    return out;
+}
+// What a set of buttons holds between them.
+uint32_t heldBy(uint32_t buttons) {
+    uint32_t out = 0;
+    for (int i = 0; i < N_BUTTONS; ++i) {
+        if (buttons & (1u << i)) {
+            out |= HOLDS[i];
+        }
+    }
+    return out;
+}
 
 // An elf, three LEDs wide and four tall, standing with its feet on row
 // feetY (the sprite fills the four rows above it), facing +1 right or -1
@@ -124,9 +154,9 @@ public:
     // health: each elf's to start with; perTeam: elves a team (fewer on a
     // narrow wall); turnSecs: the turn timer; maxWind: the strongest the
     // wind gets, 0-10; skill: the computer's, 1-5; twoPlayers: the Two
-    // Players setting.
+    // Players setting (0 no, 1 one controller shared, 2 a controller each).
     SnowballFightEffect(PixelOverlayModel *m, int health, int perTeam, int turnSecs, int maxWind, int skill,
-                        int pixelScale = 1, bool twoPlayers = true)
+                        int pixelScale = 1, int twoPlayers = 1)
         : FPPArcadeGameEffect(m), rng(std::random_device{}()), twoPlayers(twoPlayers) {
         sizeGame(canvas, pixelScale, 20, 16, W, H);
         startHealth = std::clamp(health, 1, 9);
@@ -161,18 +191,22 @@ public:
         const bool pressed = b.size() > 8 && b.compare(b.size() - 8, 8, " Pressed") == 0;
         const bool released = b.size() > 9 && b.compare(b.size() - 9, 9, " Released") == 0;
         uint32_t bits = 0;
+        // A second controller's (only told apart with a controller each) are
+        // kept in the upper half.
+        int shift = 0;
         if (pressed || released) {
-            const std::string n = b.substr(0, b.find(" - "));
-            if (n == "Left") bits = LEFT;
-            else if (n == "Right") bits = RIGHT;
-            else if (n == "Up") bits = UP;
-            else if (n == "Down") bits = DOWN;
-            else if (n == "Up/Left") bits = UP | LEFT;
-            else if (n == "Up/Right") bits = UP | RIGHT;
-            else if (n == "Down/Left") bits = DOWN | LEFT;
-            else if (n == "Down/Right") bits = DOWN | RIGHT;
-            else if (n == "A Button" || n == "Fire" || n == "Fire Button") bits = A_BTN;
-            else if (n == "B Button") bits = B_BTN;
+            std::string n = b.substr(0, b.find(" - "));
+            shift = arcadePlayerOf(n) ? 16 : 0;
+            if (n == "Fire" || n == "Fire Button") {
+                n = "A Button";
+            }
+            uint32_t btn = 0;
+            for (int i = 0; i < N_BUTTONS; ++i) {
+                if (n == BUTTONS[i]) {
+                    btn = 1u << i;
+                    bits = HOLDS[i];
+                }
+            }
             if (pressed) {
                 // A stick can swing from one side to the other without
                 // letting go in between, so a direction replaces its opposite.
@@ -181,15 +215,15 @@ public:
                 if (bits & RIGHT) clear |= LEFT;
                 if (bits & UP) clear |= DOWN;
                 if (bits & DOWN) clear |= UP;
-                held.fetch_and(~clear);
-                held.fetch_or(bits);
+                held.fetch_and(~(buttonsHolding(~0u, clear) << shift));
+                held.fetch_or(btn << shift);
             } else {
-                held.fetch_and(~bits);
+                held.fetch_and(~(btn << shift));
             }
         }
         if (pressed) {
             // The game sees these once each, on its own thread.
-            newPresses.fetch_or(bits);
+            newPresses.fetch_or(bits << shift);
         }
     }
 
@@ -495,9 +529,12 @@ private:
         // start of a turn; the snowball only ever feels the new one.
         wind += std::clamp((float)windTarget - wind, -8.0f * dt, 8.0f * dt);
 
-        const uint32_t press = newPresses.exchange(0);
-        if (press) {
+        const uint32_t pressed = newPresses.exchange(0);
+        const uint32_t press = turnsHalf(pressed);
+        if (pressed) {
             anyPressAt = clock;
+        }
+        if (press) {
             padAt = clock;
         }
         if (state != State::Over && clock - anyPressAt > ABANDON_S) {
@@ -538,11 +575,21 @@ private:
         }
     }
 
+    // Of the two controllers' bits, those that count on this turn. With a
+    // controller each, red's turn is the first controller's and green's the
+    // second's; otherwise the turn has every controller.
+    uint32_t turnsHalf(uint32_t both) const {
+        if (twoPlayers == 2) {
+            return (curTeam == 0 ? both : both >> 16) & 0xffff;
+        }
+        return (both | (both >> 16)) & 0xffff;
+    }
+
     // The elf whose turn it is: a person on the controller, or the computer.
     void aim(float dt, uint32_t press) {
         Elf &e = elves[act];
         Team &tm = team[curTeam];
-        const uint32_t h = held.load();
+        const uint32_t h = heldBy(turnsHalf(held.load()));
         turnLeft -= dt;
         if (!alive(e)) {
             // Knocked out on its own turn (a hop into the water): it passes.
@@ -612,8 +659,9 @@ private:
             }
         } else {
             // A at the start of the computer's turn: a person takes the team
-            // - unless Two Players is off, when the computer keeps it.
-            if (twoPlayers && cpu.phase == 0 && (press & A_BTN)) {
+            // - unless Two Players is off, when the computer keeps it. With
+            // a controller each it is any press from the team's own.
+            if (cpu.phase == 0 && (twoPlayers == 2 ? press != 0 : (twoPlayers && (press & A_BTN)))) {
                 tm.human = true;
                 tm.hinted = false;
                 turnLeft = turnTime;
@@ -1215,7 +1263,8 @@ private:
         } else if (wordT > 0) {
             textBox({word}, 255, 255, 255);
         } else if (twoPlayers && state == State::Aim && !team[curTeam].human && cpu.phase == 0) {
-            drawWords("A: PLAY", HAT[curTeam]);
+            // With two controllers the team is its own controller's to take.
+            drawWords(twoPlayers == 2 ? "PRESS: PLAY" : "A: PLAY", HAT[curTeam]);
         } else if (state == State::Aim && team[curTeam].human && !team[curTeam].hinted && stateT > 0.6f) {
             static const char *const HINTS[] = {"HOLD A", "UP DN AIM", "WALK", "B HOPS"};
             drawWords(HINTS[(int)(stateT / 1.2f) % 4], HAT[curTeam]);
@@ -1311,7 +1360,7 @@ private:
     ArcadeCanvas::Canvas canvas;
     int W = 0, H = 0;
     int startHealth = 4, teamSize = MAX_TEAM, windMax = 5, cpuSkill = 3;
-    const bool twoPlayers;   // off: the computer's team can't be taken over
+    const int twoPlayers;   // 0: the computer's team can't be taken over; 2: a controller each
     float turnTime = 20.0f;
     float g = 55, vMax = 60, windUnit = 1.3f, craterR = 2.4f, waterTop = 23;
 

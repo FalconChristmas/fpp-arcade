@@ -58,6 +58,15 @@ constexpr float PULSE_TIME = 0.45f;
 
 // Held buttons, set from the command thread and read by the effect.
 enum : uint32_t { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, FIRE = 16 };
+// Held buttons are kept one bit each, the four diagonals (a dance mat's
+// corners) after the rest, so letting go of a corner doesn't let go of a
+// direction whose own button is still down.
+enum : uint32_t { UP_LEFT = 32, UP_RIGHT = 64, DOWN_LEFT = 128, DOWN_RIGHT = 256 };
+// The directions held (and Fire), a corner counting as both of its own.
+uint32_t heldDirs(uint32_t b) {
+    return (b & (UP | DOWN | LEFT | RIGHT | FIRE)) | ((b & (UP_LEFT | UP_RIGHT)) ? UP : 0) | ((b & (DOWN_LEFT | DOWN_RIGHT)) ? DOWN : 0) |
+           ((b & (UP_LEFT | DOWN_LEFT)) ? LEFT : 0) | ((b & (UP_RIGHT | DOWN_RIGHT)) ? RIGHT : 0);
+}
 
 }  // namespace
 
@@ -116,10 +125,10 @@ public:
             else if (n == "Down") bits = DOWN;
             else if (n == "Left") bits = LEFT;
             else if (n == "Right") bits = RIGHT;
-            else if (n == "Up/Left") bits = UP | LEFT;
-            else if (n == "Up/Right") bits = UP | RIGHT;
-            else if (n == "Down/Left") bits = DOWN | LEFT;
-            else if (n == "Down/Right") bits = DOWN | RIGHT;
+            else if (n == "Up/Left") bits = UP_LEFT;
+            else if (n == "Up/Right") bits = UP_RIGHT;
+            else if (n == "Down/Left") bits = DOWN_LEFT;
+            else if (n == "Down/Right") bits = DOWN_RIGHT;
             else if (n == "A Button" || n == "Fire") bits = FIRE;
             if (pressed) {
                 held.fetch_or(bits);
@@ -375,10 +384,11 @@ private:
             if (stateT > 2.0f) {
                 state = State::Play;
                 stateT = 0;
-                // Five at most: all that fit on row 0 beside the shockwaves.
+                // Nine at most, as the Lives setting; drawStatus() shows as
+                // many as fit on row 0.
                 if (lifeDue) {
                     lifeDue = false;
-                    if (lives < 5) {
+                    if (lives < 9) {
                         ++lives;
                         lifeBlinkT = LIFE_BLINK_SECS;
                     }
@@ -409,7 +419,7 @@ private:
 
     void stepShip(float dt) {
         safeT = std::max(0.0f, safeT - dt);
-        const uint32_t h = held.load();
+        const uint32_t h = heldDirs(held.load());
         float tx = ((h & RIGHT) ? 1.0f : 0.0f) - ((h & LEFT) ? 1.0f : 0.0f);
         float ty = ((h & DOWN) ? 1.0f : 0.0f) - ((h & UP) ? 1.0f : 0.0f);
         const float tl = std::hypot(tx, ty);
@@ -494,6 +504,7 @@ private:
                     lifeDue = earnsExtraLife(extraEvery, sector);
                     ++sector;
                     pulses = std::min(9, pulses + 1);
+                    thrusting = false;   // no flame under the parked ship through the intro
                     placeShip(W / 2.0f, top + PH / 2.0f);
                     startSector();
                     return;
@@ -787,7 +798,10 @@ private:
             status(W - 1 - x, AMMO, 0.25f);
         }
         // Spare lives, white, then the shockwaves.
-        const int spare = std::max(0, lives - 1);
+        // Four spares always show, as they always have; more only where
+        // they and the shockwaves fit between the fuel and the ammo.
+        const int room = (W - 2 * third + 1) / 2;
+        const int spare = std::min(std::max(0, lives - 1), std::max(4, room - pulses));
         int x = W / 2 - (spare + pulses);
         for (int k = 0; k < spare; ++k, x += 2) {
             if (!(k == spare - 1 && lifeBlinkOff(lifeBlinkT))) {

@@ -29,7 +29,9 @@ using ArcadeCanvas::RGB;
 // on the whole wall; the other control joins at any time, which splits the
 // wall into two lanes on the same course at the same speed - Rudolph on top,
 // Dasher below - and the longer run wins. (With the Two Players setting off
-// nobody joins: A and B jump and duck Rudolph as well.) Alone, on a wall big
+// nobody joins: A and B jump and duck Rudolph as well. Set to two controllers,
+// the first controller is Rudolph's and the second Dasher's: Up or A jumps and
+// Down or B ducks on each.) Alone, on a wall big
 // enough, the run is one of those lanes drawn twice the size: a course half
 // the wall's width
 // and height, each of its LEDs four on the wall, so the reindeer is big enough
@@ -198,11 +200,18 @@ const char *const BIG_DUCK[2][BIG_DUCK_H] = {
 class ReindeerRunEffect : public FPPArcadeGameEffect {
 public:
     // speedPct: the Speed setting (100 is normal); rampSecs: how long it takes
-    // to get to top speed; twoPlayers: the Two Players setting.
-    ReindeerRunEffect(PixelOverlayModel *m, int speedPct, int rampSecs, int pixelScale = 1, bool twoPlayers = true)
+    // to get to top speed; twoPlayers: the Two Players setting (0 no, 1 one
+    // controller shared, 2 a controller each).
+    ReindeerRunEffect(PixelOverlayModel *m, int speedPct, int rampSecs, int pixelScale = 1, int twoPlayers = 1)
         : FPPArcadeGameEffect(m), rng(std::random_device{}()), twoPlayers(twoPlayers) {
         // MW x MH is the wall in game pixels: the model's LEDs over the Pixel Scaling.
         sizeGame(wall, pixelScale, 20, 12, MW, MH);
+        // Two lanes have to leave room over the reindeer to jump the tallest
+        // thing they get (a snowman of four). On a wall too short for that
+        // nobody joins: it plays as it does with Two Players off.
+        if ((MH - 1) / 2 - 1 - RH < 4) {
+            this->twoPlayers = 0;
+        }
         canZoom = MW >= 40 && MH >= 24;
         W = MW;
         H = MH;
@@ -230,7 +239,10 @@ public:
         const bool released = b.size() > 9 && b.compare(b.size() - 9, 9, " Released") == 0;
         uint32_t bits = 0;
         if (pressed || released) {
-            const std::string n = b.substr(0, b.find(" - "));
+            std::string n = b.substr(0, b.find(" - "));
+            // A second controller's (only told apart with a controller each)
+            // are kept in the next byte up.
+            const int shift = arcadePlayerOf(n) ? 8 : 0;
             if (n == "Up" || n == "Up/Left" || n == "Up/Right") bits = UP;
             else if (n == "Down" || n == "Down/Left" || n == "Down/Right") bits = DOWN;
             else if (n == "Left" || n == "Right") bits = SIDE;
@@ -238,6 +250,7 @@ public:
             else if (n == "B Button") bits = BBTN;
             // A release gets here even on the pause menu, so a button let go
             // there isn't still held when the game resumes.
+            bits <<= shift;
             if (pressed) {
                 held.fetch_or(bits);
             } else {
@@ -295,7 +308,10 @@ private:
         float safeT = 0, deadT = 0, legs = 0;
         double fromX = 0;             // where in the world this run began
         int candy = 0;
-        int score(double worldX) const { return (int)((worldX - fromX) / LEDS_PER_POINT) + CANDY_POINTS * candy; }
+        int final = -1;               // the score it crashed with: the course runs on without it
+        int score(double worldX) const {
+            return final >= 0 ? final : (int)((worldX - fromX) / LEDS_PER_POINT) + CANDY_POINTS * candy;
+        }
     };
     struct Thing {
         Kind kind;
@@ -408,6 +424,10 @@ private:
         return {L + 1, H - 1, H};
     }
 
+    // How high the feet can get in the lanes as they are: the reindeer's
+    // antlers stop at the top of its lane.
+    int maxFeet() const { return laneFor(0).air() - RH; }
+
     Feel feel() const {
         const float tap = lowLanes() ? 4.5f : 5.5f, high = lowLanes() ? 7.0f : 9.5f;
         Feel f;
@@ -415,7 +435,7 @@ private:
         f.g = 8.0f * tap / (t * t);
         f.v0 = std::sqrt(2.0f * f.g * tap);
         f.gHold = f.v0 * f.v0 / (2.0f * high);
-        f.maxFeet = laneFor(0).air() - RH;
+        f.maxFeet = maxFeet();
         return f;
     }
 
@@ -477,14 +497,29 @@ private:
         o.h = std::min(o.h, (float)feel().maxFeet);
     }
 
+    // With a controller each, all of the first is Rudolph's and all of the
+    // second Dasher's - Up or A jumps, Down or B ducks - given here as the
+    // bits of one shared controller. Left and Right do nothing.
+    static uint32_t perController(uint32_t b) {
+        const uint32_t one = b & 0xff, two = b >> 8;
+        return (one & (UP | ABTN) ? UP : 0) | (one & (DOWN | BBTN) ? DOWN : 0) |
+               (two & (UP | ABTN) ? ABTN : 0) | (two & (DOWN | BBTN) ? BBTN : 0);
+    }
+
     void stepGame(float realDt) {
         // A second player unzooming the course changes the pace: eased in.
         timeScale += (targetScale() - timeScale) * std::min(1.0f, realDt * 2.0f);
         const float dt = realDt * timeScale;
         uint32_t h = held.load();
         uint32_t pr = presses.exchange(0);
-        if (!twoPlayers) {
+        if (twoPlayers == 2) {
+            h = perController(h);
+            pr = perController(pr);
+        } else if (!twoPlayers) {
             // One reindeer, and both controls are its: A is Up and B is Down.
+            // (So is a second controller, on a wall too short for two lanes.)
+            h |= h >> 8;
+            pr |= pr >> 8;
             h = (h & CONTROL[0]) | (h & ABTN ? UP : 0) | (h & BBTN ? DOWN : 0);
             pr = (pr & CONTROL[0]) | (pr & ABTN ? UP : 0) | (pr & BBTN ? DOWN : 0);
         }
@@ -573,10 +608,6 @@ private:
             }
             r.vy -= g * dt;
             r.h += r.vy * dt;
-            if (r.h > f.maxFeet) {
-                r.h = (float)f.maxFeet;
-                r.vy = std::min(r.vy, 0.0f);
-            }
             if (r.h <= 0) {
                 r.h = 0;
                 r.vy = 0;
@@ -591,7 +622,10 @@ private:
     }
 
     // ---------------------------------------------------------------- the course
-    int feetRow(const Runner &r) const { return (int)std::lround(r.h); }
+    // The row the feet are drawn and hit in. A jump higher than the lane has
+    // room for stays at the top until it comes back down - it isn't cut
+    // short, so it carries as far on a short wall as on a tall one.
+    int feetRow(const Runner &r) const { return std::min((int)std::lround(r.h), maxFeet()); }
     int screenX(const Thing &t) const { return (int)std::floor(t.wx - worldX); }
 
     // An owl swoops down from high up as it comes on, and is down at duck
@@ -700,6 +734,7 @@ private:
     void crash(int p) {
         Runner &r = runners[p];
         r.alive = false;
+        r.final = r.score(worldX);
         r.deadT = 0;
         lastOut = p;
         const Lane L = laneFor(p);
@@ -1152,7 +1187,7 @@ private:
         const char *const *rows = r.ducking ? BIG_DUCK[(int)r.legs % 2]
                                             : (r.air ? BIG_JUMP : BIG_RUN[RUN_CYCLE[(int)r.legs % 4]]);
         const int n = r.ducking ? BIG_DUCK_H : BIG_H;
-        const int feet = 2 * laneFor(p).ground - 1 - (int)std::lround(2 * r.h);
+        const int feet = 2 * laneFor(p).ground - 1 - std::min((int)std::lround(2 * r.h), 2 * maxFeet());
         const int x0 = 2 * runX, y0 = feet - n + 1;
         for (int row = 0; row < n; ++row) {
             for (int i = 0; rows[row][i]; ++i) {
@@ -1276,7 +1311,7 @@ private:
     bool canZoom = false, zoom = false;
     float speedK = 1.0f, timeScale = 1.0f, ramp = 80.0f;
 
-    const bool twoPlayers;   // off: Dasher never joins, and A and B run Rudolph too
+    int twoPlayers;   // 0: Dasher never joins, and A and B run Rudolph too; 2: a controller each
     Runner runners[2];   // 0 Rudolph (the directions), 1 Dasher (A and B)
     std::vector<Thing> things;
     std::vector<Spark> sparks;

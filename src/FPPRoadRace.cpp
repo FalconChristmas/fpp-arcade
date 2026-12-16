@@ -77,7 +77,12 @@ constexpr float CRASH_T = 1.0f;             // spinning after a crash
 constexpr float GHOST_T = 1.6f;             // blinking, and can't be hit, after that
 constexpr float BOOST_T = 3.5f;
 
-enum : uint32_t { HELD_LEFT = 1, HELD_RIGHT = 2 };
+// Held directions, a bit for each button, so letting go of a diagonal doesn't
+// let go of Left or Right held by itself: those that are left, then those that
+// are right. A second controller's are HELD_SET bits up.
+const char *const HELD_NAMES[] = {"Left", "Up/Left", "Down/Left", "Right", "Up/Right", "Down/Right"};
+constexpr int HELD_SET = 6;
+enum : uint32_t { HELD_LEFT = 0x07, HELD_RIGHT = 0x38 };
 
 uint32_t hash32(int32_t a, uint32_t salt) {
     uint32_t h = (uint32_t)a * 0x9E3779B1u ^ (salt + 0x7F4A7C15u) * 0x85EBCA77u;
@@ -93,8 +98,8 @@ uint32_t hash32(int32_t a, uint32_t salt) {
 
 class RoadRaceEffect : public FPPArcadeGameEffect {
 public:
-    // twoPlayers: the Two Players setting.
-    RoadRaceEffect(PixelOverlayModel *m, int lives, int pixelScale = 1, bool twoPlayers = true)
+    // twoPlayers: the Two Players setting (0 no, 1 on one controller, 2 on two).
+    RoadRaceEffect(PixelOverlayModel *m, int lives, int pixelScale = 1, int twoPlayers = 1)
         : FPPArcadeGameEffect(m), rng(std::random_device{}()), twoPlayers(twoPlayers) {
         sizeGame(canvas, pixelScale, 20, 10, W, H);
         startLives = std::clamp(lives, 1, 9);
@@ -115,9 +120,12 @@ public:
         const std::string n = b.substr(0, b.find(" - "));
         if (pressed || released) {
             // Right and Left are held to speed up and brake.
+            std::string dir = n;
+            const int who = twoPlayers == 2 ? arcadePlayerOf(dir) : 0;
             uint32_t bits = 0;
-            if (n == "Left" || n == "Up/Left" || n == "Down/Left") bits = HELD_LEFT;
-            else if (n == "Right" || n == "Up/Right" || n == "Down/Right") bits = HELD_RIGHT;
+            for (int i = 0; i < HELD_SET; ++i) {
+                if (dir == HELD_NAMES[i]) bits = 1u << (i + who * HELD_SET);
+            }
             if (pressed) {
                 held.fetch_or(bits);
             } else {
@@ -276,9 +284,12 @@ private:
 
     // A press from a control nobody's driving with brings in its car;
     // otherwise it changes lane. The D-pad is control 0 (the red car, on top
-    // with two), A/B control 1 (blue, below). With Two Players off the blue
-    // car never comes in: B and A change the red car's lane as well.
-    void onPress(const std::string &n) {
+    // with two), A/B control 1 (blue, below). On two controllers the first
+    // is the red car's and the second the blue one's, each with all its
+    // buttons. With Two Players off the blue car never comes in: B and A
+    // change the red car's lane as well.
+    void onPress(std::string n) {
+        const int who = twoPlayers == 2 ? arcadePlayerOf(n) : 0;
         int ctl = -1, move = 0;
         if (n == "Up" || n == "Up/Left" || n == "Up/Right") {
             ctl = 0;
@@ -298,7 +309,9 @@ private:
         if (ctl < 0) {
             return;
         }
-        if (!twoPlayers) {
+        if (twoPlayers == 2) {
+            ctl = who;   // a car to a controller
+        } else if (!twoPlayers) {
             ctl = 0;   // one car, and both controls are its
         }
         Road &r = roads[ctl];
@@ -349,7 +362,9 @@ private:
     void refit(Road &r) {
         r.lane = std::min(r.lane, r.lanes - 1);
         r.y = (float)laneY(r, r.lane);
-        r.traffic.erase(std::remove_if(r.traffic.begin(), r.traffic.end(), [&](const Vehicle &v) { return v.lane >= r.lanes; }),
+        // And an oncoming car, if the top lane has stopped being the oncoming one.
+        r.traffic.erase(std::remove_if(r.traffic.begin(), r.traffic.end(),
+                                       [&](const Vehicle &v) { return v.lane >= r.lanes || (v.dir < 0 && !oncomingOn(r)); }),
                         r.traffic.end());
         r.pickups.erase(std::remove_if(r.pickups.begin(), r.pickups.end(), [&](const Pickup &p) { return p.lane >= r.lanes; }),
                         r.pickups.end());
@@ -422,7 +437,8 @@ private:
         const float c = cruise(r), k = cols();
 
         // The car's speed: the cruising speed, pushed up by a turbo or (alone
-        // on the D-pad) Right, held down by Left. Braking stops short of the
+        // on the D-pad, or on a controller of its own) Right, held down by
+        // Left. Braking stops short of the
         // traffic's speed, so nothing ever catches you from behind.
         float want = c;
         if (r.out || r.countT > 0) {
@@ -431,8 +447,8 @@ private:
             want = 0.4f * c;
         } else if (r.boostT > 0) {
             want = 1.5f * c;
-        } else if (!two && &r == &roads[0]) {
-            const uint32_t h = held.load();
+        } else if (!two && (&r == &roads[0] || twoPlayers == 2)) {
+            const uint32_t h = held.load() >> ((&r - roads) * HELD_SET);
             if (h & HELD_RIGHT) {
                 want = 1.3f * c;
             } else if (h & HELD_LEFT) {
@@ -762,9 +778,9 @@ private:
 
         if (over && overT > 0.6f) {
             if (winner == 0 && roads[0].joined && roads[1].joined) {
-                textBox({"TIE", "GAME", scoresText()}, 255, 255, 255);
+                textBox(withScores({"TIE", "GAME"}), 255, 255, 255);
             } else if (winner) {
-                textBox({winner == 1 ? "RED" : "BLUE", "WINS", scoresText()}, 255, 220, 0);
+                textBox(withScores({winner == 1 ? "RED" : "BLUE", "WINS"}), 255, 220, 0);
             } else {
                 textBox({"GAME", "OVER", std::to_string(roads[0].joined ? roads[0].score() : roads[1].score())}, 255, 255, 255);
             }
@@ -786,7 +802,18 @@ private:
         }
     }
 
-    std::string scoresText() const { return std::to_string(roads[0].score()) + ":" + std::to_string(roads[1].score()); }
+    // The result with both scores under it: "red:blue" on one line, or on a
+    // model too narrow for that even in the smallest letters, a line each.
+    std::vector<std::string> withScores(std::vector<std::string> lines) const {
+        const std::string s0 = std::to_string(roads[0].score()), s1 = std::to_string(roads[1].score());
+        if ((int)(s0.size() + 1 + s1.size()) * 4 - 1 <= model->getWidth()) {
+            lines.push_back(s0 + ":" + s1);
+        } else {
+            lines.push_back(s0);
+            lines.push_back(s1);
+        }
+        return lines;
+    }
 
     // The kerbs, the lane markings (amber beside the oncoming lane) and the
     // snowy verges with their trees, lamp posts and lights, all scrolling.
@@ -1019,7 +1046,7 @@ private:
                 // Oncoming, not on the wall yet: a blinking warning at the edge.
                 if (std::fmod(clock, 0.24f) < 0.14f) {
                     for (int row = 0; row < r.carH; ++row) {
-                        canvas.set(W - 1, y + row, AMBER, 0.9f * dim);
+                        canvas.set(std::min(W, canvas.W) - 1, y + row, AMBER, 0.9f * dim);   // the canvas's edge: W is never under 20
                     }
                 }
                 continue;
@@ -1219,8 +1246,8 @@ private:
     int startLives = 3;
     uint32_t seed = 1;
 
-    const bool twoPlayers;   // off: the blue car never joins, and A/B drive the red one too
-    Road roads[2];   // the D-pad's (red) and A/B's (blue)
+    const int twoPlayers;   // 0: the blue car never joins, and A/B drive the red one too; 1 one controller, 2 two
+    Road roads[2];   // the D-pad's or first controller's (red) and A/B's or the second's (blue)
     bool two = false;
     bool over = false, decided = false;
     float overT = 0, clock = 0;

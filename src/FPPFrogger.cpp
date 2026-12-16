@@ -47,6 +47,7 @@ struct FGLaneMover {
     float gx = 0.0f;       // head X (float for smooth wrap)
     int   gy = 0;          // lane row
     int   gw = 2;          // width (cells)
+    int   laneW = 2;       // the widest mover in its lane: they all wrap by it
     int   dir = 1;         // +1 right, -1 left
     float speed = 0.5f;    // cells/sec
     bool  isLog = false;   // road=false, river=true
@@ -107,7 +108,14 @@ public:
                 model->clearOverlayBuffer();
                 drawGameOver();
                 model->flushOverlayBuffer();
-                return gameOverHoldMs;
+                gameOverLeftMs = gameOverHoldMs;
+                return 50;
+            }
+            // Held a short frame at a time, not as one long one: Start during
+            // it begins a new game, which has to be on the lights at once and
+            // not playing unseen behind GAME OVER until the hold runs out.
+            if ((gameOverLeftMs -= elapsedMs) > 0) {
+                return 50;
             }
             model->clearOverlayBuffer();
             model->flushOverlayBuffer();
@@ -220,6 +228,7 @@ public:
             resetGame(/*newGame=*/true);
             return;
         }
+        if (!gameOn) return;   // nothing moves behind GAME OVER
 
         // A speeds everything on the road and river up a step, B slows it
         // back down - never below the level's own speed.
@@ -239,9 +248,10 @@ public:
 private:
     // ------------ helpers ------------
     int fittedLanesForGrid(int rowsLogical) const {
-        // rows needed = homes(1) + river(L) + median(1) + road(L) + start(1)
-        // => 2*L + 3  <= rowsLogical  =>  L <= (rowsLogical - 3)/2
-        int maxL = std::max(1, (rowsLogical - 3) / 2);
+        // rows needed = score(1) + homes(1) + river(L) + median(1) + road(L)
+        //               + start(1) + lives(1)
+        // => 2*L + 5  <= rowsLogical  =>  L <= (rowsLogical - 5)/2
+        int maxL = std::max(1, (rowsLogical - 5) / 2);
         return std::max(1, std::min(opt.lanes, maxL));
     }
 
@@ -249,6 +259,13 @@ private:
     void configureGrid() {
         // Apply pixel scaling to “logical” grid
         cellW = cellH = std::max(1, opt.scale);
+        // The least it can be played on is MIN_COLS x MIN_ROWS cells: five
+        // homes with a gap between them, and one lane each of river and road
+        // with the rows around them. A Pixel Scaling that leaves the model
+        // fewer cells than that comes down until it doesn't.
+        while (cellW > 1 && (model->getWidth() / cellW < MIN_COLS || model->getHeight() / cellW < MIN_ROWS)) {
+            cellW = cellH = cellW - 1;
+        }
 
         // The old min bounds of 30x20 could exceed the panel, and pxRaw() then
         // silently clipped whatever fell off the right or bottom - the game was
@@ -265,10 +282,15 @@ private:
             const int avail = std::max(1, model->getHeight() / cellW);
             wantH = std::min(avail, 2 * fittedLanesForGrid(avail) + 5);
         }
-        setPlayfield(opt.playfieldW, wantH, cellW);
+        // A Playfield Width or Height set smaller than the least is raised to it.
+        wantH = std::max(wantH, MIN_ROWS);
+        setPlayfield(opt.playfieldW > 0 ? std::max(opt.playfieldW, MIN_COLS) : 0, wantH, cellW);
         cellW = cellH = scale;
         gridCols = pfW;
         gridRows = pfH;
+        // A model without that many LEDs can't hold a game: resetGame() ends
+        // it before anything is laid out on the grid.
+        tooSmall = gridCols < MIN_COLS || gridRows < MIN_ROWS;
 
         // Fit lane count to available rows so start/home always exist
         int L = fittedLanesForGrid(gridRows);
@@ -309,15 +331,24 @@ private:
         gameOn = true;
         waitingUntilOutput = false;
         gameOverShown = false;
+        if (tooSmall) {
+            // No room to play: over, with nothing to show, so update() just
+            // hands the model back.
+            gameOn = false;
+            gameOverShown = true;
+            gameOverLeftMs = 0;
+            return;
+        }
         initLevel();
     }
 
     void initLevel() {
         std::fill(homeFilled.begin(), homeFilled.end(), false);
         movers.clear();
+        // The lanes' speeds first: the movers are built with them.
+        reseedLaneMultipliers();
         buildRiver();
         buildRoad();
-        reseedLaneMultipliers();
         resetFrog();
         resetFrameTimer();
     }
@@ -371,6 +402,32 @@ private:
     }
 
     // ------------ Randomized lane population ------------
+    // Places a lane's movers - those from `first` on - `span` cells apart
+    // round the lane's loop, or as far apart as fits where that is less. The
+    // loop is the playfield and room for the lane's widest mover off the end
+    // of it, and every mover in the lane wraps by that same length (see
+    // advanceMovers()), so they keep their places behind one another for
+    // good: wrapping each by its own width let them drift together.
+    void placeLane(size_t first, int span) {
+        int count = (int)(movers.size() - first);
+        int maxW = 1;
+        for (size_t i = first; i < movers.size(); ++i) {
+            maxW = std::max(maxW, movers[i].gw);
+        }
+        const int period = gridCols + maxW;
+        const int step = std::min(span, period / std::max(1, count));
+        if (step < maxW) {
+            movers.resize(first + 1);   // no room for more than one
+            count = 1;
+        }
+        for (int i = 0; i < count; ++i) {
+            FGLaneMover &m = movers[first + i];
+            m.laneW = maxW;
+            m.gx = (m.dir > 0) ? (float)(i * step) : (float)(gridCols - i * step);
+            if (m.gx >= gridCols) m.gx -= (float)period;
+        }
+    }
+
     void buildRiver() {
         std::uniform_int_distribution<int> wdist(4, 8);            // log length
         std::uniform_int_distribution<int> spandist(8, 14);        // spacing
@@ -383,8 +440,8 @@ private:
             const int   span   = spandist(rng);
             const int   count  = std::max(2, gridCols / span);
             const bool  preferTurtles = turtleLane(rng);
+            const size_t first = movers.size();
 
-            int advance = 0;
             for (int i=0; i<count; ++i) {
                 FGLaneMover m;
                 m.gy    = gy;
@@ -402,13 +459,9 @@ private:
                     m.r = 100; m.g = 200; m.b = 100;   // greenish
                 }
 
-                // staggered start
-                int startCol = (advance % gridCols);
-                m.gx = (dir > 0) ? (float)startCol : (float)(gridCols - startCol);
-                advance += span;
-
                 movers.push_back(m);
             }
+            placeLane(first, span);   // staggered start
         }
     }
 
@@ -432,8 +485,8 @@ private:
             const float laneS  = laneSpeed(gy); // lane-uniform speed
             const int   span   = spandist(rng);
             const int   count  = std::max(2, gridCols / span);
+            const size_t first = movers.size();
 
-            int advance = 0;
             for (int i=0; i<count; ++i) {
                 FGLaneMover m;
                 m.gy    = gy;
@@ -443,12 +496,9 @@ private:
                 m.isLog = false;
                 pickCarColor(m.r, m.g, m.b);
 
-                int startCol = (advance % gridCols);
-                m.gx = (dir > 0) ? (float)startCol : (float)(gridCols - startCol);
-                advance += span;
-
                 movers.push_back(m);
             }
+            placeLane(first, span);
         }
     }
 
@@ -460,15 +510,17 @@ private:
         }
 
         const float dt = (float)(elapsedMs / 1000.0); // seconds
-        // A mover lives on [-gw, gridCols): from just off the left edge to
-        // just off the right. Leaving either side puts it just off the other,
-        // so it slides back in a cell at a time. The right-hand test used to
+        // A mover lives on [-laneW, gridCols): from off the left edge, by the
+        // width of the widest in its lane, to just off the right. Leaving
+        // either side puts it off the other, so it slides back in a cell at
+        // a time, and the whole lane goes round the same loop (placeLane()).
+        // The right-hand test used to
         // be gx > gridCols + gw, which wrapped it to about 0 - fully on screen
         // - so everything moving right popped in whole at the left edge.
         for (auto &m : movers) {
             m.gx += m.dir * m.speed * speedBoost * dt;
-            const float wrap = (float)(gridCols + m.gw);
-            if (m.gx < -m.gw)      m.gx += wrap;
+            const float wrap = (float)(gridCols + m.laneW);
+            if (m.gx < -m.laneW)   m.gx += wrap;
             if (m.gx >= gridCols)  m.gx -= wrap;
         }
     }
@@ -767,6 +819,8 @@ private:
 
 private:
     // grid
+    static constexpr int MIN_COLS = 12, MIN_ROWS = 7;   // the least playfield: see configureGrid()
+    bool tooSmall = false;                              // the model can't hold that
     int gridCols=60, gridRows=25;
     int cellW=1, cellH=1;
 
@@ -801,6 +855,7 @@ private:
     bool   waitingUntilOutput=false;
     bool   gameOverShown=false;
     static constexpr int32_t gameOverHoldMs = 3000;
+    double gameOverLeftMs=0;   // of that hold
     double invulnTimerMs=0.0;
 
     // per-lane variability multiplier (baseline)

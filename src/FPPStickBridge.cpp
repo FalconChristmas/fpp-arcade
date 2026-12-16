@@ -31,7 +31,7 @@ using ArcadeCanvas::RGB;
 
 namespace {
 
-constexpr float JOIN_TIME = 2.5f;    // the other control can still join this long after the start (or until the first drop)
+constexpr float JOIN_TIME = 2.5f;    // the other control (or controller) can still join this long after the start (or until the first drop)
 constexpr float DROP_TIME = 0.3f;    // the stick swinging down
 constexpr float WALK_SPEED = 16.0f;  // LEDs a second
 constexpr float WALK_PAUSE = 0.12f;  // a beat after the stick lands, before the elf sets off
@@ -59,8 +59,9 @@ class StickBridgeEffect : public FPPArcadeGameEffect {
 public:
     // createdByPress: a control press created the game, and only starts it
     // (it isn't a stick); when Start created it, the first control press
-    // also plays. twoPlayers: the Two Players setting.
-    StickBridgeEffect(PixelOverlayModel *m, bool createdByPress, int pixelScale = 1, bool twoPlayers = true)
+    // also plays. twoPlayers: the Two Players setting (0 no, 1 sharing one
+    // controller, 2 a controller each).
+    StickBridgeEffect(PixelOverlayModel *m, bool createdByPress, int pixelScale = 1, int twoPlayers = 1)
         : FPPArcadeGameEffect(m), firstStarts(createdByPress), twoPlayers(twoPlayers),
           rng(std::random_device{}()) {
         sizeGame(canvas, pixelScale, 16, 12, W, H);
@@ -80,45 +81,47 @@ public:
         if (menuButton(b)) {
             return;   // Start, or a press while the pause menu is up
         }
+        // A bare "Fire" is a press too, as it is for the pause menu. Nothing
+        // ever lets go of one, so it is a tap: it isn't kept as held.
+        const bool bare = b == "Fire";
         const bool pressed = endsWith(b, " - Pressed");
         const bool released = endsWith(b, " - Released");
         std::string n = b.substr(0, b.find(" - "));
-        // A second controller's buttons come as "Up 2", "A Button 2"...
-        // (FPPStickBridge::secondControllerButton): control 2, all of them.
-        const bool pad2 = endsWith(n, " 2");
-        if (pad2) {
-            n.resize(n.size() - 2);
-        }
+        // With a controller each, the second one's buttons come as "Up 2",
+        // "A Button 2"...
+        const int pad = arcadePlayerOf(n);
         // Which control (0 the directions, 1 the buttons) and which of its
-        // keys, so letting go of one key while another is still down doesn't
-        // drop the stick.
+        // keys - a bit for every one, a dance mat's corners too - so letting
+        // go of one key while another is still down doesn't drop the stick.
         int ctl = -1;
         uint32_t bits = 0;
         if (n == "Up") { ctl = 0; bits = 1; }
         else if (n == "Down") { ctl = 0; bits = 2; }
         else if (n == "Left") { ctl = 0; bits = 4; }
         else if (n == "Right") { ctl = 0; bits = 8; }
-        else if (n == "Up/Left") { ctl = 0; bits = 1 | 4; }
-        else if (n == "Up/Right") { ctl = 0; bits = 1 | 8; }
-        else if (n == "Down/Left") { ctl = 0; bits = 2 | 4; }
-        else if (n == "Down/Right") { ctl = 0; bits = 2 | 8; }
-        else if (n == "A Button") { ctl = 1; bits = 1; }
-        else if (n == "B Button") { ctl = 1; bits = 2; }
-        else if (n == "Fire" || n == "Fire Button") { ctl = 1; bits = 4; }
-        if (ctl >= 0 && pad2) {
-            bits = ctl == 0 ? bits : bits << 4;
-            ctl = 2;
+        else if (n == "Up/Left") { ctl = 0; bits = 16; }
+        else if (n == "Up/Right") { ctl = 0; bits = 32; }
+        else if (n == "Down/Left") { ctl = 0; bits = 64; }
+        else if (n == "Down/Right") { ctl = 0; bits = 128; }
+        else if (n == "A Button") { ctl = 1; bits = 256; }
+        else if (n == "B Button") { ctl = 1; bits = 512; }
+        else if (n == "Fire" || n == "Fire Button") { ctl = 1; bits = 1024; }
+        if (ctl < 0) {
+            return;
         }
-        if (ctl >= 0 && pressed) {
-            held[ctl].fetch_or(bits);
-        } else if (ctl >= 0 && released) {
-            held[ctl].fetch_and(~bits);
+        // Whose it is: the control's player, or with a controller each the
+        // controller's, with every key on it.
+        const int who = twoPlayers == 2 ? pad : ctl;
+        if (pressed) {
+            held[who].fetch_or(bits);
+        } else if (released) {
+            held[who].fetch_and(~bits);
         }
-        if (ctl < 0 || !pressed) {
+        if (!pressed && !bare) {
             return;
         }
         std::lock_guard<std::mutex> l(pressLock);
-        presses.push_back(ctl);
+        presses.push_back(who);
     }
 
     int32_t update() override {
@@ -201,24 +204,18 @@ private:
     }
     float rnd() { return std::uniform_real_distribution<float>(0.0f, 1.0f)(rng); }
     int laneCount() const { return two ? 2 : 1; }
-    // Which player a control is. On one controller the directions and the
-    // buttons are a player each; once a second controller has been used, it
-    // is the second player's and the whole of the first one the first's.
-    int player(int ctl) const { return secondPad ? (ctl == 2 ? 1 : 0) : std::min(ctl, 1); }
+    // held[] and owner are by player: on one controller the directions (0)
+    // and the buttons (1) are a player each; with a controller each, the
+    // first controller (0) and the second (1), with every key on them.
     bool holding(int i) const {
         if (!twoPlayers) {
-            return held[0].load() != 0 || held[1].load() != 0 || held[2].load() != 0;   // one elf, and any control holds for it
+            return held[0].load() != 0 || held[1].load() != 0;   // one elf, and any control holds for it
         }
         if (!two) {
-            // Alone, the control that pressed first.
+            // Alone, whoever pressed first.
             return owner >= 0 && held[owner].load() != 0;
         }
-        for (int c = 0; c < 3; ++c) {
-            if (player(c) == i && held[c].load() != 0) {
-                return true;
-            }
-        }
-        return false;
+        return held[i].load() != 0;
     }
 
     // ---------------------------------------------------------------- game flow
@@ -226,7 +223,6 @@ private:
         over = false;
         overT = 0;
         two = false;
-        secondPad = false;
         startClock = clock;
         setupLane(0, 0, W);
     }
@@ -234,19 +230,20 @@ private:
     // Alone, a press with either control starts it; the other control, before
     // the first stick has dropped or in the first couple of seconds, splits
     // the wall: the directions play on the left and the buttons on the right.
+    // With a controller each it is the other controller that splits it, and
+    // the first controller plays on the left and the second on the right.
     // With Two Players off the wall is never split, and both controls play
     // the one elf.
     void startTwo() {
         two = true;
-        const int half = W / 2;
-        setupLane(0, 0, half - 1);   // a dim line between, as in the Stacker race
-        setupLane(1, half, W - half);
+        // Two lanes of the same width, so neither has more reach; the column
+        // (or two, on an even width) left over is the dim line between.
+        const int lw = (W - 1) / 2;
+        setupLane(0, 0, lw);
+        setupLane(1, W - lw, lw);
     }
 
     void onPress(int ctl) {
-        if (ctl == 2) {
-            secondPad = true;
-        }
         if (owner < 0) {
             owner = ctl;
             startClock = clock;
@@ -254,13 +251,13 @@ private:
                 return;   // the press that started the game isn't a stick
             }
         }
-        if (!two && player(ctl) != player(owner) && twoPlayers) {
+        if (!two && ctl != owner && twoPlayers) {
             if (lanes[0].drops == 0 || clock - startClock < JOIN_TIME) {
                 startTwo();
             }
             return;   // otherwise someone else's buttons: ignored
         }
-        Lane &l = lanes[two ? player(ctl) : 0];
+        Lane &l = lanes[two ? ctl : 0];
         if (l.phase == Phase::Ready) {
             l.press = true;
         } else if (l.phase == Phase::Walk) {
@@ -553,8 +550,10 @@ private:
             canvas.add((int)f.x, (int)f.y, ArcadeCanvas::WHITE, 0.22f);
         }
         if (two) {
-            for (int y = 0; y < H; ++y) {
-                canvas.set(W / 2 - 1, y, {0.4f, 0.4f, 0.55f}, 0.2f);
+            for (int x = lanes[0].w; x < lanes[1].x0; ++x) {
+                for (int y = 0; y < H; ++y) {
+                    canvas.set(x, y, {0.4f, 0.4f, 0.55f}, 0.2f);
+                }
             }
         }
         for (int i = 0; i < laneCount(); ++i) {
@@ -644,8 +643,12 @@ private:
             outputString(s, l.x0 + l.w - (int)s.size() * 4 + 1, 0, (int)(c.r * 255 * k), (int)(c.g * 255 * k),
                          (int)(c.b * 255 * k));
             // Until the first stick: how to play.
+            // Only where the lane is wide enough for it, so it never runs
+            // into the other lane.
             auto centred = [&](const std::string &t, int y, int r, int g, int b) {
-                outputString(t, l.x0 + (l.w - ((int)t.size() * 4 - 1)) / 2, y, r, g, b);
+                if ((int)t.size() * 4 - 1 <= l.w) {
+                    outputString(t, l.x0 + (l.w - ((int)t.size() * 4 - 1)) / 2, y, r, g, b);
+                }
             };
             if (over) {
                 continue;
@@ -661,7 +664,7 @@ private:
     }
 
     bool firstStarts = true;
-    const bool twoPlayers;
+    const int twoPlayers;
 
     std::mt19937 rng;
     ArcadeCanvas::Canvas canvas;
@@ -670,8 +673,7 @@ private:
 
     Lane lanes[2];
     bool two = false;
-    int owner = -1;   // alone: the control that plays (0 directions, 1 buttons, 2 a second controller); -1 before the first press
-    bool secondPad = false;   // a second controller has been used this game
+    int owner = -1;   // alone: who plays (see holding()); -1 before the first press
     bool over = false;
     float overT = 0;
     std::vector<std::string> overLines;
@@ -679,9 +681,9 @@ private:
     std::vector<Flake> flakes;
     std::vector<Star> stars;
 
-    std::atomic<uint32_t> held[3] = {{0}, {0}, {0}};
+    std::atomic<uint32_t> held[2] = {{0}, {0}};
     std::mutex pressLock;
-    std::vector<int> presses;   // control presses, handled on the effect's thread
+    std::vector<int> presses;   // presses, by player (see holding()), handled on the effect's thread
     bool finished = false;
 };
 

@@ -40,6 +40,15 @@ const RGB HEART = {1.0f, 0.08f, 0.3f};
 const char *const HEART_ART[] = {".##.##.", "#######", "#######", ".#####.", "..###..", "...#..."};
 
 enum : uint32_t { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8 };
+// Held buttons are kept one bit each, the four diagonals (a dance mat's
+// corners) after the four directions, so letting go of a corner doesn't let
+// go of a direction whose own button is still down.
+enum : uint32_t { UP_LEFT = 16, UP_RIGHT = 32, DOWN_LEFT = 64, DOWN_RIGHT = 128 };
+// The directions held, a corner counting as both of its own.
+uint32_t heldDirs(uint32_t b) {
+    return (b & (UP | DOWN | LEFT | RIGHT)) | ((b & (UP_LEFT | UP_RIGHT)) ? UP : 0) | ((b & (DOWN_LEFT | DOWN_RIGHT)) ? DOWN : 0) |
+           ((b & (UP_LEFT | DOWN_LEFT)) ? LEFT : 0) | ((b & (UP_RIGHT | DOWN_RIGHT)) ? RIGHT : 0);
+}
 
 constexpr float WALK = 7.0f;
 constexpr float CLIMB = 5.0f;
@@ -85,10 +94,10 @@ public:
             else if (n == "Down") bits = DOWN;
             else if (n == "Left") bits = LEFT;
             else if (n == "Right") bits = RIGHT;
-            else if (n == "Up/Left") bits = UP | LEFT;
-            else if (n == "Up/Right") bits = UP | RIGHT;
-            else if (n == "Down/Left") bits = DOWN | LEFT;
-            else if (n == "Down/Right") bits = DOWN | RIGHT;
+            else if (n == "Up/Left") bits = UP_LEFT;
+            else if (n == "Up/Right") bits = UP_RIGHT;
+            else if (n == "Down/Left") bits = DOWN_LEFT;
+            else if (n == "Down/Right") bits = DOWN_RIGHT;
             if (pressed) {
                 held.fetch_or(bits);
             } else {
@@ -289,6 +298,7 @@ private:
             if (stateT > 1.8f) {
                 state = State::Play;
                 stateT = 0;
+                jumpNow.store(false);   // a press during the intro isn't a jump as play begins
                 if (lifeDue) {
                     lifeDue = false;
                     if (lives < 9) {
@@ -382,7 +392,7 @@ private:
     }
 
     void movePlayer(float dt) {
-        const uint32_t h = held.load();
+        const uint32_t h = heldDirs(held.load());
         const int dir = ((h & RIGHT) ? 1 : 0) - ((h & LEFT) ? 1 : 0);
         switch (mode) {
         case Mode::Ground: {

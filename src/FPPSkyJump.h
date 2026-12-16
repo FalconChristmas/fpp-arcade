@@ -13,22 +13,9 @@ public:
 
     virtual const std::string &getName() override;
     virtual void button(const std::string &button) override;
-    // A second controller is the right-hand climber's: its Left and Right
-    // steer as B and A do. Its Up and Down can't stay as they are, or they
-    // would be the first player's D-pad.
-    std::string secondControllerButton(const std::string &name) override {
-        if (!twoPlayersOption()) {
-            return name;
-        }
-        if (name == "Left") {
-            return "B Button";
-        }
-        if (name == "Right") {
-            return "A Button";
-        }
-        // Up launches without steering; Down has nothing to do.
-        return name == "Up" ? "Launch" : (name == "Down" ? "" : name);
-    }
+    // With Two Players on two controllers, the second one is the second
+    // climber's.
+    bool secondControllerPlays() override { return twoPlayersOption() == 2; }
 };
 
 #endif

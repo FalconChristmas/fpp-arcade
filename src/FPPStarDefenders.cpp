@@ -69,7 +69,11 @@ const PowerInfo POWERS[] = {
 };
 constexpr float POWER_TIME = 12.0f;
 
-enum : uint32_t { LEFT = 1, RIGHT = 2, FIRE = 4 };
+// Held buttons are kept one bit each, the four diagonals (a dance mat's
+// corners) after the rest, so letting go of a corner doesn't let go of a
+// direction whose own button is still down.
+enum : uint32_t { LEFT = 1, RIGHT = 2, FIRE = 4, UP_LEFT = 8, DOWN_LEFT = 16, UP_RIGHT = 32, DOWN_RIGHT = 64 };
+constexpr uint32_t ANY_LEFT = LEFT | UP_LEFT | DOWN_LEFT, ANY_RIGHT = RIGHT | UP_RIGHT | DOWN_RIGHT;
 
 }  // namespace
 
@@ -101,8 +105,12 @@ public:
         if (pressed || released) {
             const std::string n = b.substr(0, b.find(" - "));
             uint32_t bits = 0;
-            if (n == "Left" || n == "Up/Left" || n == "Down/Left") bits = LEFT;
-            else if (n == "Right" || n == "Up/Right" || n == "Down/Right") bits = RIGHT;
+            if (n == "Left") bits = LEFT;
+            else if (n == "Right") bits = RIGHT;
+            else if (n == "Up/Left") bits = UP_LEFT;
+            else if (n == "Down/Left") bits = DOWN_LEFT;
+            else if (n == "Up/Right") bits = UP_RIGHT;
+            else if (n == "Down/Right") bits = DOWN_RIGHT;
             else if (n == "A Button" || n == "Fire") bits = FIRE;
             if (pressed) {
                 held.fetch_or(bits);
@@ -153,6 +161,7 @@ private:
         float x, y;      // where a diver is
         float targetX;   // where it's swooping to
         int phase;       // 0 down at the cannon, 1 back to its place
+        bool bombed = false;   // a diver drops one bomb each swoop
     };
     struct Shot {
         float x, y, vy;
@@ -311,7 +320,7 @@ private:
 
         // The cannon.
         const uint32_t h = held.load();
-        const int dir = ((h & RIGHT) ? 1 : 0) - ((h & LEFT) ? 1 : 0);
+        const int dir = ((h & ANY_RIGHT) ? 1 : 0) - ((h & ANY_LEFT) ? 1 : 0);
         cannonAcc += dir ? 12.0f * dt : 0;
         if (!dir) {
             cannonAcc = 0;
@@ -459,7 +468,7 @@ private:
                     a.x = (float)homeX(a);
                     a.y = (float)homeY(a);
                     a.targetX = cannonX + (rnd() - 0.5f) * 6.0f;
-                    diveBombed = false;
+                    a.bombed = false;
                 }
             }
         }
@@ -471,8 +480,8 @@ private:
                 a.y += 11.0f * dt;
                 a.x += std::clamp(a.targetX - a.x, -7.0f * dt, 7.0f * dt) + std::sin(a.y * 0.6f) * 6.0f * dt;
                 a.x = std::clamp(a.x, 0.0f, (float)(W - 3));
-                if (!diveBombed && a.y > H * 0.45f) {
-                    diveBombed = true;
+                if (!a.bombed && a.y > H * 0.45f) {
+                    a.bombed = true;
                     bombs.push_back({a.x + 1, a.y + 2, std::min(16.0f, 9.0f + wave), false});
                 }
                 if (hitsCannon(alienX(a), alienY(a))) {
@@ -820,7 +829,6 @@ private:
     std::vector<uint8_t> shield;
     int total = 1, fx = 1, fy = 2, fdir = 1, frame = 0;
     float marchT = 0, bombT = 1.0f, diveT = 4.0f;
-    bool diveBombed = false;
 
     int cannonX = 0;
     float cannonAcc = 0, fireT = 0;

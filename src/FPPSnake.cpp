@@ -18,11 +18,25 @@ FPPSnake::~FPPSnake() {
 
 class SnakeEffect : public FPPArcadeGameEffect {
 public:
-    SnakeEffect(int sc, int pfw, int pfh, PixelOverlayModel *m, bool twoPlayers = true)
+    SnakeEffect(int sc, int pfw, int pfh, PixelOverlayModel *m, int twoPlayers = 1)
         : FPPArcadeGameEffect(m), twoPlayers(twoPlayers) {
         // 0/0 keeps the historical behaviour of playing across the whole panel;
         // a configured size is centred on it. The wall Snake draws at cols-1 /
         // rows-1 is therefore the playfield edge, not the panel edge.
+        // Never under MIN_COLS x MIN_ROWS, walls and all, where the model has
+        // room: a smaller size asked for is made that, and a Pixel Scaling
+        // that leaves fewer cells is cut down until it doesn't. (On a model
+        // smaller than that at one LED a cell, the snake starts in the wall
+        // and the game is over at once.)
+        while (sc > 1 && (m->getWidth() / sc < MIN_COLS || m->getHeight() / sc < MIN_ROWS)) {
+            --sc;
+        }
+        if (pfw > 0) {
+            pfw = std::max(pfw, MIN_COLS);
+        }
+        if (pfh > 0) {
+            pfh = std::max(pfh, MIN_ROWS);
+        }
         setPlayfield(pfw, pfh, sc);
         cols = pfW;
         rows = pfH;
@@ -39,30 +53,33 @@ public:
     ~SnakeEffect() {
     }
     
+    // Food on one of the cells inside the walls with nothing on it, picked
+    // at random; none, if the snakes and the food have filled them all (or
+    // the playfield is too small to have any).
     void addFood() {
-        bool OK = false;
-        int x, y;
-        while (!OK) {
-            OK = true;
-            x = rand() % (cols - 2) + 1;
-            y = rand() % (rows - 2) + 1;
-            for (auto &a : food) {
-                if (a.first == x && a.second == y) {
-                    OK = false;
-                }
-            }
-            for (auto &a : snake) {
-                if (a.first == x && a.second == y) {
-                    OK = false;
-                }
-            }
-            for (auto &a : snake2) {
-                if (a.first == x && a.second == y) {
-                    OK = false;
+        if (cols < 3 || rows < 3) {
+            return;
+        }
+        std::vector<char> taken((size_t)cols * rows, 0);
+        for (const auto *cells : {&food, &snake, &snake2}) {
+            for (auto &a : *cells) {
+                if (a.first >= 0 && a.first < cols && a.second >= 0 && a.second < rows) {
+                    taken[(size_t)a.second * cols + a.first] = 1;
                 }
             }
         }
-        food.push_back({x, y});
+        std::vector<std::pair<int, int>> open;
+        for (int y = 1; y < rows - 1; ++y) {
+            for (int x = 1; x < cols - 1; ++x) {
+                if (!taken[(size_t)y * cols + x]) {
+                    open.push_back({x, y});
+                }
+            }
+        }
+        if (open.empty()) {
+            return;
+        }
+        food.push_back(open[rand() % open.size()]);
     }
     const std::string &name() const override {
         static std::string NAME = "Snake";
@@ -277,13 +294,20 @@ public:
             return;
         }
 
-        // A and B are the blue snake's: the first press brings it in, then B
-        // turns it left and A right - two buttons can't give four directions,
-        // but they can steer, the way light cycles do. With Two Players off
-        // there's no blue snake, and they turn the red one the same way.
-        if (GameOn && (button == "A Button - Pressed" || button == "B Button - Pressed")) {
-            if (!twoPlayers) {
-                const int turn = button == "A Button - Pressed" ? 1 : 3;
+        // The button's name, and with Two Players on two controllers which
+        // one it's from: the second is the blue snake's, all of it.
+        std::string n = button.substr(0, button.find(" - "));
+        const int who = twoPlayers == 2 ? arcadePlayerOf(n) : 0;
+        const bool pressed = button.ends_with(" - Pressed");
+
+        // On one controller A and B are the blue snake's: the first press
+        // brings it in, then B turns it left and A right - two buttons can't
+        // give four directions, but they can steer, the way light cycles do.
+        // On two, each controller's A and B turn its own snake that way. With
+        // Two Players off there's no blue snake, and they turn the red one.
+        if (GameOn && pressed && (n == "A Button" || n == "B Button")) {
+            const int turn = n == "A Button" ? 1 : 3;
+            if (twoPlayers == 0 || (twoPlayers == 2 && who == 0)) {
                 if (direction == moved) {
                     direction = (moved + turn) % 4;
                 } else {
@@ -295,7 +319,6 @@ public:
                 // Turns are from the way it last moved: two quick presses
                 // before it steps would otherwise turn it back into itself.
                 // The second waits for the next step.
-                const int turn = button == "A Button - Pressed" ? 1 : 3;
                 if (direction2 == moved2) {
                     direction2 = (moved2 + turn) % 4;
                 } else {
@@ -304,21 +327,20 @@ public:
             }
             return;
         }
-        // A second controller's directions ("Left 2": see
-        // FPPSnake::secondControllerButton) bring the blue snake in too, and
+        // A second controller's directions bring the blue snake in too, and
         // then steer it as the first controller's steer the red one.
-        const bool blue = button.find(" 2 - Pressed") != std::string::npos;
+        const bool blue = who == 1;
         int want = -1;
-        if (button == "Left - Pressed" || button == "Left 2 - Pressed") {
+        if (n == "Left") {
             want = 0;
-        } else if (button == "Up - Pressed" || button == "Up 2 - Pressed") {
+        } else if (n == "Up") {
             want = 1;
-        } else if (button == "Right - Pressed" || button == "Right 2 - Pressed") {
+        } else if (n == "Right") {
             want = 2;
-        } else if (button == "Down - Pressed" || button == "Down 2 - Pressed") {
+        } else if (n == "Down") {
             want = 3;
         }
-        if (want < 0) {
+        if (want < 0 || !pressed) {
             return;
         }
         if (blue) {
@@ -364,7 +386,9 @@ public:
     // The blue snake, once A or B brings it in, and the duel's result:
     // 0 a tie, 1 red won, 2 blue won.
     bool duel = false;
-    const bool twoPlayers;   // the Two Players setting: off, there's no blue snake
+    const int twoPlayers;    // the Two Players setting: 0 no blue snake, 1 on one controller, 2 on two
+    // The least playfield, walls included: room for the snake to start and turn.
+    static constexpr int MIN_COLS = 8, MIN_ROWS = 6;
     std::list<std::pair<int, int>> snake2;
     int direction2 = 0, moved2 = 0, queued2 = -1, winner = 0;
 

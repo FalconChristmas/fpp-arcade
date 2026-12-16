@@ -30,7 +30,6 @@ std::vector<std::string> AXIS({
 });
 
 FPPArcadeGame::FPPArcadeGame(Json::Value &c) : modelName(c["model"].asString()), config(c), idx(0) {
-    lastValues[0] = 0; lastValues[1] = 0;
 }
 
 static const std::string TITLE_EFFECT = "ArcadeTitle";
@@ -116,10 +115,21 @@ void FPPArcadeGameEffect::textBox(const std::vector<std::string> &lines, int r, 
         --scl;
     }
     const int W = model->getWidth() / scl, H = model->getHeight() / scl;   // in letter pixels
-    const int n = std::min<int>((int)lines.size(), std::max(1, (H + 1) / 6));
+    // On a model too short for every line even at the smallest size (three
+    // need 17 rows), they take turns, as many at a time as fit: GAME OVER,
+    // then the score.
+    const int fit = std::max(1, (H + 1) / 6);
+    int first = 0;
+    if ((int)lines.size() > fit) {
+        const int pages = ((int)lines.size() + fit - 1) / fit;
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now().time_since_epoch()).count();
+        first = (int)((ms / 1500) % pages) * fit;
+    }
+    const int n = std::min<int>((int)lines.size() - first, fit);
     size_t longest = 1;
     for (int k = 0; k < n; ++k) {
-        longest = std::max(longest, lines[k].size());
+        longest = std::max(longest, lines[first + k].size());
     }
     const int w = (int)longest * 4 + 1, h = n * 6 + 1;
     const int x0 = std::max(0, (W - w) / 2), y0 = std::max(0, (H - h) / 2);
@@ -130,7 +140,7 @@ void FPPArcadeGameEffect::textBox(const std::vector<std::string> &lines, int r, 
     }
     PanelTransform pt(this);
     for (int k = 0; k < n; ++k) {
-        outputString(lines[k], centerTextX(lines[k], scl), y0 + 1 + k * 6, r, g, b, scl);
+        outputString(lines[first + k], centerTextX(lines[first + k], scl), y0 + 1 + k * 6, r, g, b, scl);
     }
 }
 
@@ -206,7 +216,7 @@ void FPPArcadeGame::clearEffect() {
     }
 }
 std::string FPPArcadeGame::fromController(const std::string &button, const std::string &joystickName) {
-    if (!joystickName.ends_with("2")) {
+    if (!joystickName.ends_with("2") || !secondControllerPlays()) {
         return button;
     }
     const size_t dash = button.rfind(" - ");
@@ -227,58 +237,59 @@ std::string FPPArcadeGame::fromController(const std::string &button, const std::
             }
         }
     }
-    const std::string mapped = secondControllerButton(name);
-    return mapped.empty() ? "" : mapped + button.substr(dash);
+    return name + " 2" + button.substr(dash);
 }
 
 //default behavior will map the axis directions to button presses
 void FPPArcadeGame::axis(const std::string &axis, int value, const std::string &joystickName) {
     std::string btn = "";
+    std::array<int, 2> &last = lastValues[joystickName];   // zeroes the first time
     if (axis == AXIS[2]) { // DOWN->UP
-        if (value == 0 && lastValues[0] < 0) {
+        if (value == 0 && last[0] < 0) {
             btn = "Down - Released";
-        } else if (value == 0 && lastValues[0] > 0) {
+        } else if (value == 0 && last[0] > 0) {
             btn = "Up - Released";
         } else if (value != 0) {
             btn = value > 0 ? "Up - Pressed" : "Down - Pressed";
         }
-        lastValues[0] = value;
+        last[0] = value;
     } else if (axis == AXIS[1]) { // left -> right
-        if (value == 0 && lastValues[1] < 0) {
+        if (value == 0 && last[1] < 0) {
             btn = "Left - Released";
-        } else if (value == 0 && lastValues[1] > 0) {
+        } else if (value == 0 && last[1] > 0) {
             btn = "Right - Released";
         } else if (value != 0) {
             btn = value > 0 ? "Right - Pressed" : "Left - Pressed";
         }
-        lastValues[1] = value;
+        last[1] = value;
     } else if (axis == AXIS[0]) { // up -> down
-        if (value == 0 && lastValues[0] < 0) {
+        if (value == 0 && last[0] < 0) {
             btn = "Up - Released";
-        } else if (value == 0 && lastValues[0] > 0) {
+        } else if (value == 0 && last[0] > 0) {
             btn = "Down - Released";
         } else if (value != 0) {
             btn = value < 0 ? "Up - Pressed" : "Down - Pressed";
         }
-        lastValues[0] = value;
+        last[0] = value;
     } else if (axis == AXIS[3]) { // right -> left
-        if (value == 0 && lastValues[1] < 0) {
+        if (value == 0 && last[1] < 0) {
             btn = "Right - Released";
-        } else if (value == 0 && lastValues[1] > 0) {
+        } else if (value == 0 && last[1] > 0) {
             btn = "Left - Released";
         } else if (value != 0) {
             btn = value < 0 ? "Right - Pressed" : "Left - Pressed";
         }
-        lastValues[1] = value;
+        last[1] = value;
     }
     if (btn != "") {
         if (joystickName != "" && wantsJoystickName()) {
             btn += "|" + joystickName;
         } else {
             btn = fromController(btn, joystickName);
-            if (btn.empty()) {
-                return;
-            }
+        }
+        // As arcadeButton(): letting go of a stick never starts a game.
+        if (btn.find(" - Released") != std::string::npos && !isRunning()) {
+            return;
         }
         button(btn);
     }
@@ -710,8 +721,23 @@ void FPPArcadeGameEffect::restart() {
 
 class GameTitleEffect : public FPPArcadeGameEffect {
 public:
-    GameTitleEffect(PixelOverlayModel *m, const std::string &titleText)
+    // twoPlayers: the game's Two Players setting (FPPArcadeGame::twoPlayersOption()).
+    GameTitleEffect(PixelOverlayModel *m, const std::string &titleText, int twoPlayers = 1)
         : FPPArcadeGameEffect(m), title(titleText), gameName(titleText) {
+        // A line for the second player is "2|" then how they join on a
+        // shared controller, "|", and with a controller of their own; with
+        // Two Players off it is left out.
+        auto it = HOW_TO.find(gameName);
+        if (it != HOW_TO.end()) {
+            for (const std::string &line : it->second) {
+                if (line.rfind("2|", 0) != 0) {
+                    howTo.push_back(line);
+                } else if (twoPlayers != 0) {
+                    const size_t bar = line.find('|', 2);
+                    howTo.push_back(twoPlayers == 2 ? line.substr(bar + 1) : line.substr(2, bar - 2));
+                }
+            }
+        }
         std::string upper;
         upper.reserve(title.size());
         for (char ch : title) {
@@ -748,8 +774,7 @@ public:
         if (shown >= 3000 && shown < 5500) {
             drawn = drawPage({"PRESS START", "SELECT: NEXT"}, 255, 220, 0) || drawPage({"PRESS START"}, 255, 220, 0);
         } else if (shown >= 5500 && shown < 9000) {
-            auto it = HOW_TO.find(gameName);
-            drawn = it != HOW_TO.end() && drawPage(it->second, 120, 200, 255);
+            drawn = !howTo.empty() && drawPage(howTo, 120, 200, 255);
         }
         if (!drawn) {
             drawTitle();
@@ -893,7 +918,7 @@ private:
     static inline const std::map<std::string, std::vector<std::string>> HOW_TO = {
         {"Tetris", {"ARROWS: MOVE", "UP OR A: TURN", "DOWN: FASTER"}},
         {"Pong", {"KEEP THE BALL", "IN PLAY", "FIRST TO 5 WINS"}},
-        {"Snake", {"ARROWS: STEER", "A B: 2ND SNAKE"}},
+        {"Snake", {"ARROWS: STEER", "2|A B: 2ND SNAKE|PAD 2: 2ND SNAKE"}},
         {"Breakout", {"ARROWS: MOVE", "A OR B: LAUNCH"}},
         {"Frogger", {"ARROWS: HOP", "A: FASTER", "B: SLOWER"}},
         {"Maze Chase", {"ARROWS: TURN", "EAT THE DOTS"}},
@@ -902,16 +927,17 @@ private:
         {"Asteroid Orbit", {"ARROWS: THRUST", "A: FIRE", "B: SHOCKWAVE"}},
         {"Stacker", {"ANY BUTTON:", "DROP THE ROW"}},
         {"Stick Bridge", {"HOLD TO GROW", "LET GO TO DROP"}},
-        {"Sky Jump", {"UP: LAUNCH", "ARROWS: STEER", "A B: 2 PLAYERS"}},
-        {"Reindeer Run", {"UP: JUMP", "DOWN: DUCK", "A B: 2ND DEER"}},
-        {"Road Race", {"UP DOWN: LANE", "RIGHT: FASTER", "A B: 2ND CAR"}},
-        {"Snowball Fight", {"LEFT RIGHT: AIM", "HOLD UP: THROW", "A B: GREEN ELF"}},
-        {"Flap", {"UP: FLAP", "A B: BLUE BIRD"}},
+        {"Sky Jump", {"UP: LAUNCH", "ARROWS: STEER", "2|A B: 2 PLAYERS|PAD 2: A RACE"}},
+        {"Reindeer Run", {"UP: JUMP", "DOWN: DUCK", "2|A B: 2ND DEER|PAD 2: 2ND DEER"}},
+        {"Road Race", {"UP DOWN: LANE", "RIGHT: FASTER", "2|A B: 2ND CAR|PAD 2: 2ND CAR"}},
+        {"Snowball Fight", {"LEFT RIGHT WALK", "UP DOWN: AIM", "HOLD A: THROW"}},
+        {"Flap", {"UP: FLAP", "2|A B: BLUE BIRD|PAD 2: BLUE"}},
         {"Light Memory", {"COPY THE LIGHTS", "ARROWS: PICK"}},
     };
 
     std::string title;
     std::string gameName;
+    std::vector<std::string> howTo;   // this game's lines of HOW_TO, for its Two Players setting
     std::chrono::steady_clock::time_point shownAt;
     bool clearing = false;
     bool scrolling = false;   // the title is going by, so draw it more often
@@ -926,7 +952,7 @@ void arcadeShowTitle(FPPArcadeGame *game) {
         return;
     }
     model->setState(PixelOverlayState(PixelOverlayState::PixelState::Enabled));
-    model->setRunningEffect(new GameTitleEffect(model, game->getName()), 20);
+    model->setRunningEffect(new GameTitleEffect(model, game->getName(), game->twoPlayersOption()), 20);
 }
 
 static bool titleShowing(FPPArcadeGame *game) {
@@ -947,9 +973,6 @@ void arcadeButton(std::list<FPPArcadeGame *> &games, const std::string &pressed,
     // What the press is to this game: a second controller's are the second
     // player's.
     const std::string button = front->fromController(pressed, joystickName);
-    if (button.empty()) {
-        return;
-    }
     if (button == "Start - Released" || button == "Select - Released") {
         return;
     }

@@ -15,11 +15,9 @@ public:
     FPPStacker(Json::Value &config) : FPPArcadeGame(config) {}
     virtual const std::string &getName() override;
     virtual void button(const std::string &button) override;
-    // A second controller is a player of its own, whatever it presses and
-    // whichever control the first player has been using.
-    std::string secondControllerButton(const std::string &name) override {
-        return twoPlayersOption() ? name + " 2" : name;
-    }
+    // With a controller each, the second one is the second player's,
+    // whatever it presses.
+    bool secondControllerPlays() override { return twoPlayersOption() == 2; }
 };
 
 class FPPFlap : public FPPArcadeGame {
@@ -27,10 +25,9 @@ public:
     FPPFlap(Json::Value &config) : FPPArcadeGame(config) {}
     virtual const std::string &getName() override;
     virtual void button(const std::string &button) override;
-    // A second controller flaps the blue bird with Up as well.
-    std::string secondControllerButton(const std::string &name) override {
-        return twoPlayersOption() && name == "Up" ? "A Button" : name;
-    }
+    // With a controller each, the second one flaps the blue bird with Up
+    // as well.
+    bool secondControllerPlays() override { return twoPlayersOption() == 2; }
 };
 
 class FPPLightMemory : public FPPArcadeGame {

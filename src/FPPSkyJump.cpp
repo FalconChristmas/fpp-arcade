@@ -64,10 +64,17 @@ constexpr int COIN_PTS = 2, SMASH_PTS = 15;
 
 enum Kind { COIN, BLAST, STAR, CLOUD, BAT, METEOR };
 
-// Held buttons, by control: the D-pad's left and right, and B (left) and A (right).
-enum : uint32_t { D_LEFT = 1, D_RIGHT = 2, B_LEFT = 4, B_RIGHT = 8 };
-// One-shot presses since the last frame.
-enum : uint32_t { P_DPAD = 1, P_UP = 2, P_BUTTONS = 4 };
+// Held buttons, a bit for each, so letting go of one doesn't let go of another
+// that steers the same way: those that steer left, then those that steer right.
+// There are two sets of them, HELD_SET bits apart: the D-pad's and A/B's on a
+// shared controller, or the first controller's and the second's.
+const char *const HELD_NAMES[] = {"Left", "Up/Left", "Down/Left", "B Button",
+                                  "Right", "Up/Right", "Down/Right", "A Button", "Fire", "Fire Button"};
+constexpr int HELD_SET = 10;
+enum : uint32_t { HELD_LEFT = 0x00F, HELD_RIGHT = 0x3F0 };
+// One-shot presses since the last frame; P_SECOND is any from a second
+// controller that is the second climber's.
+enum : uint32_t { P_DPAD = 1, P_UP = 2, P_BUTTONS = 4, P_SECOND = 8 };
 
 const RGB GOLD = {1.0f, 0.72f, 0.08f};
 const RGB BLAST_COL = {0.2f, 0.85f, 1.0f};
@@ -95,8 +102,8 @@ class SkyJumpEffect : public FPPArcadeGameEffect {
 public:
     // lives: falls each climber can take (all but the last are rescued);
     // speedPct scales the whole game's pace; twoPlayers is the Two Players
-    // setting.
-    SkyJumpEffect(PixelOverlayModel *m, int lives, int speedPct, int pixelScale = 1, bool twoPlayers = true)
+    // setting (0 no, 1 on one controller, 2 on two).
+    SkyJumpEffect(PixelOverlayModel *m, int lives, int speedPct, int pixelScale = 1, int twoPlayers = 1)
         : FPPArcadeGameEffect(m), startLives(std::clamp(lives, 1, 9)), twoPlayers(twoPlayers),
           speed(std::clamp(speedPct, 50, 200) / 100.0f), rng(std::random_device{}()) {
         sizeGame(canvas, pixelScale, 16, 12, W, H);
@@ -114,19 +121,21 @@ public:
         }
         const bool pressed = b.size() > 10 && b.compare(b.size() - 10, 10, " - Pressed") == 0;
         const bool released = b.size() > 11 && b.compare(b.size() - 11, 11, " - Released") == 0;
-        const std::string n = b.substr(0, b.find(" - "));
+        std::string n = b.substr(0, b.find(" - "));
+        // On two controllers, which one it's from.
+        const int who = twoPlayers == 2 ? arcadePlayerOf(n) : 0;
         const bool dpad = n == "Up" || n == "Down" || n == "Left" || n == "Right" || n == "Up/Left" ||
                           n == "Up/Right" || n == "Down/Left" || n == "Down/Right";
-        // "Launch" is a second controller's Up (FPPSkyJump::secondControllerButton):
-        // the buttons' player's, but it doesn't steer.
-        const bool buttons = n == "A Button" || n == "B Button" || n == "Fire" || n == "Fire Button" || n == "Launch";
+        const bool buttons = n == "A Button" || n == "B Button" || n == "Fire" || n == "Fire Button";
         // Held steering: a release gets here even while paused, so it isn't lost.
+        // On a shared controller the D-pad is the first set and A/B the
+        // second; on two, each controller is a set; for one player it's all one.
         if (pressed || released) {
+            const int set = twoPlayers == 2 ? who : (twoPlayers == 1 && buttons ? 1 : 0);
             uint32_t bits = 0;
-            if (dpad && n.find("Left") != std::string::npos) bits |= D_LEFT;
-            if (dpad && n.find("Right") != std::string::npos) bits |= D_RIGHT;
-            if (n == "B Button") bits |= B_LEFT;
-            if (buttons && n != "B Button" && n != "Launch") bits |= B_RIGHT;
+            for (int i = 0; i < HELD_SET; ++i) {
+                if (n == HELD_NAMES[i]) bits = 1u << (i + set * HELD_SET);
+            }
             if (pressed) {
                 held.fetch_or(bits);
             } else {
@@ -137,9 +146,13 @@ public:
             return;
         }
         uint32_t p = 0;
-        if (dpad) p |= P_DPAD;
-        if (n == "Up" || n == "Up/Left" || n == "Up/Right") p |= P_UP;
-        if (buttons) p |= P_BUTTONS;
+        if (who == 1) {
+            if (dpad || buttons) p |= P_SECOND;
+        } else {
+            if (dpad) p |= P_DPAD;
+            if (n == "Up" || n == "Up/Left" || n == "Up/Right") p |= P_UP;
+            if (buttons) p |= P_BUTTONS;
+        }
         presses.fetch_or(p);
     }
 
@@ -309,25 +322,28 @@ private:
         generate(p, H + 12.0f);
     }
 
-    // The first press picks the control that plays; the other one, before
-    // launch or in the first moments after, makes it a race. With Two
-    // Players off there's no race: both controls steer the one climber, and
-    // Up or a button launches it.
+    // On one controller the first press picks the control that plays; the
+    // other one, before launch or in the first moments after, makes it a
+    // race. On two controllers the first one plays, all of it, and the
+    // second makes it a race in the same moments. With Two Players off
+    // there's no race: both controls steer the one climber. Up or a button
+    // launches it, but on one controller the D-pad's player only with Up.
     void onPresses(uint32_t bits) {
         if (!bits || split) {
             return;   // in a race both climbers launch together and only steer
         }
         const bool dpad = bits & P_DPAD, buttons = bits & P_BUTTONS;
-        if (owner < 0) {
+        if (owner < 0 && twoPlayers == 1) {
             owner = dpad ? 0 : (buttons ? 1 : -1);
         }
-        const bool other = twoPlayers && ((owner == 0 && buttons) || (owner == 1 && dpad));
+        const bool other = twoPlayers == 2 ? (bits & P_SECOND) != 0
+                                           : (twoPlayers == 1 && ((owner == 0 && buttons) || (owner == 1 && dpad)));
         if (other && (phase == Phase::Ground || (phase == Phase::Play && playT < JOIN_WINDOW && !pl[0].out))) {
             startRace();
             return;
         }
-        const bool launchPress = !twoPlayers ? (bits & P_UP) != 0 || buttons
-                                             : (owner == 0 ? (bits & P_UP) != 0 : buttons);
+        const bool launchPress = twoPlayers != 1 ? (bits & P_UP) != 0 || buttons
+                                                 : (owner == 0 ? (bits & P_UP) != 0 : buttons);
         if (phase == Phase::Ground && launchPress) {
             launch(pl[0]);
             phase = Phase::Play;
@@ -349,15 +365,18 @@ private:
         burst(p, p.x, 0.5f, {1, 1, 1}, 10, 6.0f);   // a puff of snow
     }
 
-    // Steering for lane i: its own control in a race; alone, the one that
-    // started the game (either, if it began from Start, or with Two Players
-    // off).
+    // Steering for lane i: its own set of held buttons in a race. Alone, on
+    // one controller, the set that started the game (either, if it began
+    // from Start); otherwise the first set, which is the first controller,
+    // or with Two Players off everything.
     int steer(int i) const {
         const uint32_t h = held.load();
-        const int ctl = split ? i : (twoPlayers ? owner : -1);
+        const int ctl = split ? i : (twoPlayers == 1 ? owner : 0);
         int d = 0;
-        if (ctl != 1) d += ((h & D_RIGHT) ? 1 : 0) - ((h & D_LEFT) ? 1 : 0);
-        if (ctl != 0) d += ((h & B_RIGHT) ? 1 : 0) - ((h & B_LEFT) ? 1 : 0);
+        for (int set = 0; set < 2; ++set) {
+            const uint32_t s = h >> (set * HELD_SET);
+            if (ctl != 1 - set) d += ((s & HELD_RIGHT) ? 1 : 0) - ((s & HELD_LEFT) ? 1 : 0);
+        }
         return std::clamp(d, -1, 1);
     }
 
@@ -566,11 +585,14 @@ private:
             kind = BAT;
         }
         const float y = range(p, y0 + 0.5f, y1 + 0.5f);
-        // Six tries at a spot well clear of the lifeline coins above and below.
+        // Six tries at a spot well clear of the lifeline coins above and below:
+        // five columns, or on a race's narrow lane, where nowhere is that far
+        // from both, as many as always leave a spot.
+        const float clear = p.w > 10 ? 5 : std::max(1, (p.w + 1) / 4);
         float x = -1;
         for (int i = 0; i < 6; ++i) {
             const float c = std::round(range(p, 0, p.w));
-            if (x < 0 && std::fabs(wrapDelta(p, c - lifeX)) >= 5 && std::fabs(wrapDelta(p, c - p.lifeX)) >= 5) {
+            if (x < 0 && std::fabs(wrapDelta(p, c - lifeX)) >= clear && std::fabs(wrapDelta(p, c - p.lifeX)) >= clear) {
                 x = c;
             }
         }
@@ -1084,7 +1106,7 @@ private:
             // What launches: Up on the D-pad, either button on A/B (which
             // has launched already, if it started the game).
             if (std::fmod(clock, 0.8f) < 0.5f) {
-                centred(pl[0], owner == 0 && twoPlayers ? "UP!" : "UP OR A", 8, 1, {1, 1, 1}, 0.7f);
+                centred(pl[0], owner == 0 && twoPlayers == 1 ? "UP!" : "UP OR A", 8, 1, {1, 1, 1}, 0.7f);
             }
         } else if (phase == Phase::Countdown) {
             const std::string n = std::to_string(3 - std::min(2, (int)(phaseT / COUNT_STEP)));
@@ -1097,7 +1119,7 @@ private:
 
     // Settings.
     int startLives = 1;
-    const bool twoPlayers;
+    const int twoPlayers;   // 0 no, 1 on one controller, 2 on two
     float speed = 1.0f;
 
     std::mt19937 rng;
@@ -1108,7 +1130,7 @@ private:
     Phase phase = Phase::Ground;
     float phaseT = 0, playT = 0;
     bool split = false;
-    int owner = -1;           // alone: the control that plays (0 D-pad, 1 A/B), -1 not yet known
+    int owner = -1;           // alone on one controller: the control that plays (0 D-pad, 1 A/B), -1 not yet known
     Player pl[2];
 
     bool over = false;

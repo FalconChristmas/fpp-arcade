@@ -697,7 +697,9 @@ public:
                 if (f->second["command"] == "FPP Arcade Axis") {
                     Json::Value val = f->second;
                     val["args"][2] = std::to_string(value);
-                    size_t colonPos = ev.find(':');
+                    // The name is everything before the last ':' ("name:a3"):
+                    // a controller's name can have colons of its own.
+                    size_t colonPos = ev.rfind(':');
                     if (colonPos != std::string::npos) {
                         val["args"][3] = ev.substr(0, colonPos);
                     }
@@ -709,7 +711,9 @@ public:
                     if (val["args"].size() < 2) {
                         val["args"][1] = "";
                     }
-                    val["args"][2] = ev.substr(0, ev.find(':'));
+                    // "name:button:state", and the name can have colons.
+                    const size_t state = ev.rfind(':');
+                    val["args"][2] = ev.substr(0, state == std::string::npos ? state : ev.rfind(':', state - 1));
                     CommandManager::INSTANCE.run(val);
                 } else {
                     CommandManager::INSTANCE.run(f->second);

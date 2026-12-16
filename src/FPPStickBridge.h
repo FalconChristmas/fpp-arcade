@@ -12,11 +12,9 @@ public:
 
     virtual const std::string &getName() override;
     virtual void button(const std::string &button) override;
-    // A second controller is a player of its own, whatever it holds and
-    // whichever control the first player has been using.
-    std::string secondControllerButton(const std::string &name) override {
-        return twoPlayersOption() ? name + " 2" : name;
-    }
+    // With a controller each, the second one is the second player's,
+    // whatever it holds.
+    bool secondControllerPlays() override { return twoPlayersOption() == 2; }
 };
 
 #endif

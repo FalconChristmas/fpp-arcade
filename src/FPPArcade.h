@@ -3,6 +3,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <map>
+#include <array>
 #include <cmath>
 #include <list>
 #include <string>
@@ -27,6 +29,16 @@ void arcadeShowTitle(FPPArcadeGame *game);
 // A button for a model's games, front first: Select moves to the next game
 // and shows its title, Start starts the front one or pauses it, anything
 // else goes to it. Also Restart and Exit from the pause menu.
+// Which player a button name is from, for a game told about a second
+// controller (FPPArcadeGame::fromController): 1, with the " 2" taken off the
+// name, or 0.
+inline int arcadePlayerOf(std::string &name) {
+    if (name.ends_with(" 2")) {
+        name.resize(name.size() - 2);
+        return 1;
+    }
+    return 0;
+}
 // joystickName is the controller the press came from, when it came from one
 // (see FPPArcadeGame::fromController).
 void arcadeButton(std::list<FPPArcadeGame *> &games, const std::string &button, const std::string &joystickName = "");
@@ -91,21 +103,24 @@ public:
     // Pixel Scaling for the games drawn on an ArcadeCanvas: 0 is Automatic
     // (see arcadeGameScale()).
     int pixelScaleOption() { return std::clamp(findIntOption("Pixel Scaling", 0), 0, 20); }
-    // Two Players, for the games a second player joins by pressing the other
-    // control: No keeps the game to one player, so a stray press on a lone
-    // controller can't split the model or bring in a player nobody is playing.
-    bool twoPlayersOption() { return findIntOption("Two Players", 1) != 0; }
-
-    // A second controller - one whose name on the Joysticks page ends in 2 -
-    // is the second player's, in the games that have one: they say here
-    // which of their own buttons one of its buttons stands for ("Up" ->
-    // "A Button", where A is how a second player jumps on a shared
-    // controller), or "" for one that does nothing. Everywhere else, and with
-    // Two Players off, it plays like the first.
-    virtual std::string secondControllerButton(const std::string &name) { return name; }
+    // Two Players, for the games a second player can join:
+    //   0  No: one player, and every control plays that player, so a stray
+    //      press can't split the model or bring in a player nobody is playing.
+    //   1  One controller (the default, and what a config saved before the
+    //      setting existed means): the directions are the first player's and
+    //      A/B the second's, whichever controller they come from.
+    //   2  Two controllers: the second controller - one whose name on the
+    //      Joysticks page ends in 2 - is the second player's, all of it, and
+    //      everything else is the first player's.
+    int twoPlayersOption() { return std::clamp(findIntOption("Two Players", 1), 0, 2); }
+    // For a game with that setting: whether a second controller's presses
+    // should come marked as the second player's (see fromController()).
+    virtual bool secondControllerPlays() { return false; }
     // A press or release ("Up - Pressed") as the game should see it, given
-    // the controller it came from; "" for one to leave out. On the pause
-    // menu every controller's buttons are their own.
+    // the controller it came from. With secondControllerPlays(), one from a
+    // second controller has " 2" after the button's name ("Up 2 - Pressed";
+    // arcadePlayerOf() takes it off again). Start and Select never have, nor
+    // a press while the pause menu is up: the menu is anyone's.
     std::string fromController(const std::string &button, const std::string &joystickName);
 
     int getIdx() const { return idx; };
@@ -115,7 +130,10 @@ protected:
     
     std::string modelName;    
     Json::Value config;
-    int lastValues[2];
+    // The last value each controller sent on the up/down and left/right
+    // axes, by controller name: a release is worked out from it, and two
+    // controllers held at once mustn't take each other's.
+    std::map<std::string, std::array<int, 2>> lastValues;
     int idx;
 };
 

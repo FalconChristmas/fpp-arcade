@@ -46,10 +46,16 @@ public:
     MazeChaseEffect(PixelOverlayModel *m, int lives, int narrowFrom, int livesPerLevel = 2, int pixelScale = 1)
         : FPPArcadeGameEffect(m), rng(std::random_device{}()), narrowLevel(std::max(0, narrowFrom)) {
         int w = 0, h = 0;
-        sizeGame(canvas, pixelScale, 16, 12, w, h);
+        // The smallest maze there is: the ghost house and its ring, a
+        // corridor down each side and the tunnel's row under it. A bigger
+        // Pixel Scaling gives way until that fits.
+        sizeGame(canvas, pixelScale, MIN_W, MIN_H, w, h);
+        tooSmall = canvas.W < MIN_W || canvas.H < MIN_H;
         startLives = std::clamp(lives, 1, 9);
         perLevel = std::clamp(livesPerLevel, 0, 9);
-        newGame();
+        if (!tooSmall) {
+            newGame();
+        }
     }
 
     const std::string &name() const override {
@@ -80,6 +86,21 @@ public:
         const float dt = (float)(consumeElapsedMs(FRAME_MS, 100.0) / 1000.0);
         clock += dt;
         stateT += dt;
+        if (tooSmall) {
+            // No maze fits this model, even at one LED a pixel: say so and
+            // end, rather than draw one whose dots are off the edge.
+            if (stateT > 4.0f) {
+                model->clearOverlayBuffer();
+                model->flushOverlayBuffer();
+                finished = true;
+                return EFFECT_AFTER_NEXT_OUTPUT;
+            }
+            beginFrame();
+            model->clearOverlayBuffer();
+            textBox({"TOO", "SMALL"}, 255, 255, 255);
+            endFrame();
+            return FRAME_MS;
+        }
         lifeBlinkT = std::max(0.0f, lifeBlinkT - dt);
         step(dt);
         if (state == State::Over && stateT > 5.0f) {
@@ -96,6 +117,7 @@ public:
 
 private:
     static constexpr int FRAME_MS = 25;
+    static constexpr int MIN_W = 15, MIN_H = 11;   // the smallest maze, in game pixels
     static constexpr float EATEN_WAIT = 5.0f;   // seconds an eaten ghost stays in the box
     static constexpr int SPARSE_LEVELS = 3;     // narrow levels with a dot every other LED
     enum class State { Ready, Play, Dying, Clear, Over };
@@ -161,8 +183,9 @@ private:
             narrowSince = level;
         }
         if (!wide) {
-            mw = std::max(19, w - ((w - 3) % 4 + 4) % 4);
-            mh = std::max(15, (h % 2) ? h : h - 1);
+            // Never bigger than the model: every dot has to be on it.
+            mw = std::max(MIN_W, w - ((w - 3) % 4 + 4) % 4);
+            mh = std::max(MIN_H, (h % 2) ? h : h - 1);
         }
         ox = std::max(0, (w - screenSize(mw)) / 2);
         oy = std::max(0, (h - screenSize(mh)) / 2);
@@ -229,7 +252,9 @@ private:
         grid[(r - 2) * mw + c] = 1;   // the door
         openSym(c - 5, r - 3);
         openSym(c - 5, r + 3);
-        grid[(r - 4) * mw + c] = 1;
+        if (r - 4 > 0) {   // on the shortest maze the ring's top is the top corridor
+            grid[(r - 4) * mw + c] = 1;
+        }
         grid[(r + 4) * mw + c] = 1;
         openSym(c - 1, tunnelY);   // the player starts here and can go either way
         // The side tunnel.
@@ -819,6 +844,7 @@ private:
     std::atomic<int> wanted{1};
     std::vector<Ghost> ghosts;
     bool finished = false;
+    bool tooSmall = false;   // the model can't hold the smallest maze
 };
 
 

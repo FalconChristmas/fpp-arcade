@@ -12,17 +12,8 @@ public:
 
     virtual const std::string &getName() override;
     virtual void button(const std::string &button) override;
-    // A second controller is the blue car's: its Up and Down change lane, as
-    // B and A do on a shared one.
-    std::string secondControllerButton(const std::string &name) override {
-        if (!twoPlayersOption()) {
-            return name;
-        }
-        if (name == "Left" || name == "Right") {
-            return "";   // faster and slower are for a car on its own
-        }
-        return name == "Up" ? "B Button" : (name == "Down" ? "A Button" : name);
-    }
+    // With Two Players on two controllers, the second one is the blue car's.
+    bool secondControllerPlays() override { return twoPlayersOption() == 2; }
 };
 
 #endif

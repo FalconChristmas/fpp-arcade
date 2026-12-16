@@ -12,6 +12,8 @@ public:
 
     virtual const std::string &getName() override;
     virtual void button(const std::string &button) override;
+    // With a controller each, the second controller is the green team's.
+    bool secondControllerPlays() override { return twoPlayersOption() == 2; }
 };
 
 #endif

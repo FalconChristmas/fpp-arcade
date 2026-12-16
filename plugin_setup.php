@@ -118,6 +118,12 @@ var ARCADE_PS = { name: 'Pixel Scaling', label: 'Pixel scaling', type: 'number',
                   hint: 'Each game cell is this many LEDs square.' };
 var ARCADE_PW = { name: 'Playfield Width', label: 'Playfield width', type: 'number', def: 0, min: 0, max: 500, hint: 'In game cells. 0 fills the model.' };
 var ARCADE_PH = { name: 'Playfield Height', label: 'Playfield height', type: 'number', def: 0, min: 0, max: 500, hint: 'In game cells. 0 fills the model.' };
+// For a game with a smallest playfield (in cells, walls and borders included).
+function ARCADE_PF(w, h) {
+    var least = ' A smaller size plays at the smallest the game can use, ' + w + ' x ' + h + '.';
+    return [{ name: 'Playfield Width', label: 'Playfield width', type: 'number', def: 0, min: 0, max: 500, hint: ARCADE_PW.hint + least },
+            { name: 'Playfield Height', label: 'Playfield height', type: 'number', def: 0, min: 0, max: 500, hint: ARCADE_PH.hint + least }];
+}
 // For the games drawn on a canvas (ArcadeCanvas.h): 0 picks a scale from the model's size.
 var ARCADE_PSA_HINT = 'How many LEDs each way a game pixel is, for a dense panel. 0 picks one: 1 on a model under 120 x 50, 2 on 128 x 64, 3 on 192 x 96.';
 var ARCADE_PSA = { name: 'Pixel Scaling', label: 'Pixel scaling', type: 'number', def: 0, min: 0, max: 20, hint: ARCADE_PSA_HINT };
@@ -129,8 +135,11 @@ function ARCADE_EXTRA(what) {
 }
 var ARCADE_YESNO = [['1', 'Yes'], ['0', 'No']];
 // For the games a second player joins by pressing the other control.
-var ARCADE_TWO = { name: 'Two Players', label: 'Two players', type: 'select', def: '1', choices: ARCADE_YESNO,
-                   hint: 'Yes: a second player joins with A/B on the same controller, or with a second controller (one whose name on the Joysticks page ends in 2). No keeps it to one player, so a stray press can\'t bring in a second.' };
+var ARCADE_TWO_CHOICES = [['1', 'Yes, on one controller'], ['2', 'Yes, with two controllers'], ['0', 'No']];
+var ARCADE_TWO = { name: 'Two Players', label: 'Two players', type: 'select', def: '1', choices: ARCADE_TWO_CHOICES,
+                   hint: 'On one controller: the directions are the first player\'s and A/B the second\'s. With two controllers: the second one (the one whose name on the Joysticks page ends in 2) is the second player\'s, and all of the first is the first player\'s. No keeps it to one player, so a stray press can\'t bring in a second.' };
+var ARCADE_TWO_TEAMS = { name: 'Two Players', label: 'Two players', type: 'select', def: '1', choices: ARCADE_TWO_CHOICES,
+                   hint: 'On one controller: the computer plays green until someone presses A at the start of its turn, then the two teams pass the controller. With two controllers: green is the second controller\'s (the one whose name on the Joysticks page ends in 2), from its first press. No: the computer always plays green.' };
 
 var ARCADE_GAMES = {
     'Tetris': { about: 'Falling blocks.', controls: ['Left/Right move', 'Up or A rotate', 'B rotate back', 'Down faster'],
@@ -147,7 +156,7 @@ var ARCADE_GAMES = {
                   { name: 'Speed Up', label: 'Seconds to top speed', type: 'number', def: 90, min: 5, max: 1800,
                     hint: 'Seconds of play before the ball is at its fastest.' }, ARCADE_PW, ARCADE_PH] },
     'Snake': { about: 'Eat, grow, and don\'t hit yourself. A second player joins with A or B for a duel.',
-        controls: ['Directions steer', 'A/B: the second snake (B turns left, A right)'], options: [ARCADE_TWO, ARCADE_PS, ARCADE_PW, ARCADE_PH] },
+        controls: ['Directions steer', 'A/B: the second snake (B turns left, A right)'], options: [ARCADE_TWO, ARCADE_PS].concat(ARCADE_PF(8, 6)) },
     'Breakout': { about: 'Bat the ball into the bricks, with power-ups.', controls: ['Left/Right move', 'A/B launch or fire'],
         options: [{ name: 'Brick Width', label: 'Brick width', type: 'number', def: 0, min: 0, max: 100, hint: 'LEDs. 0 picks one.' },
                   { name: 'Brick Spacing', label: 'Gap between bricks', type: 'select', def: '1', choices: ARCADE_YESNO, hint: 'Side by side.' },
@@ -172,7 +181,7 @@ var ARCADE_GAMES = {
                   { name: 'River Speed', label: 'River speed', type: 'number', def: 1, min: 1, max: 10 },
                   { name: 'Road Speed', label: 'Road speed', type: 'number', def: 1, min: 1, max: 10 },
                   { name: 'Speed Variability', label: 'Speed variety (%)', type: 'number', def: 20, min: 0, max: 100, hint: 'How much lanes differ from each other.' },
-                  ARCADE_EXTRA('levels'), ARCADE_PW, ARCADE_PH] },
+                  ARCADE_EXTRA('levels')].concat(ARCADE_PF(12, 7)) },
     'Maze Chase': { about: 'Eat the dots, dodge the ghosts. A new maze every level.', controls: ['Directions turn'],
         options: [ARCADE_LIVES, { name: 'Lives Per Level', label: 'Extra lives each level', type: 'number', def: 2, min: 0, max: 9,
                            hint: 'Lives earned for clearing a level, given as the next one starts (up to 9 in all). 0 for none.' },
@@ -217,7 +226,7 @@ var ARCADE_GAMES = {
                   { name: 'Health', label: 'Health each elf', type: 'number', def: 4, min: 1, max: 9, hint: 'A direct hit costs 2, a near miss or a hard landing 1; the water, all of it.' },
                   { name: 'Turn Time', label: 'Turn time (seconds)', type: 'number', def: 20, min: 5, max: 60, hint: 'Seconds to walk, aim and throw before the turn passes.' },
                   { name: 'Wind', label: 'Strongest wind', type: 'number', def: 5, min: 0, max: 10, hint: '0 for no wind; 5 drifts a throw across the wall about 9 LEDs.' },
-                  { name: 'Computer Skill', label: 'Computer skill', type: 'number', def: 3, min: 1, max: 5, hint: 'How well the computer aims when it plays the green elf.' }, ARCADE_TWO, ARCADE_PSA] },
+                  { name: 'Computer Skill', label: 'Computer skill', type: 'number', def: 3, min: 1, max: 5, hint: 'How well the computer aims when it plays the green elf.' }, ARCADE_TWO_TEAMS, ARCADE_PSA] },
     'Stacker': { about: 'Drop the sliding row onto the stack; the overhang falls off. Two players race side by side.',
         controls: ['Directions or A/B drop', 'The other control at a level start: a race'], options: [ARCADE_TWO, ARCADE_PSA] },
     'Flap': { about: 'Flap through the gaps in the pipes, one bird or two.', controls: ['Up: the yellow bird', 'A/B: the blue bird'],
@@ -226,6 +235,14 @@ var ARCADE_GAMES = {
     'Light Memory': { about: 'Repeat the growing sequence of lit triangles.', controls: ['Directions, one per triangle'], options: [ARCADE_PSA] }
 };
 
+// The game a running effect is: an effect's name is its game's without the
+// spaces ("MazeChase"). '' for an effect that isn't one of ours.
+function arcadeGameOfEffect(effect) {
+    for (var name in ARCADE_GAMES) {
+        if (name.replace(/ /g, '') === effect) return name;
+    }
+    return '';
+}
 function arcadeEsc(s) { return $('<div>').text(String(s)).html().replace(/"/g, '&quot;'); }
 function arcadeOpt(g, name) {
     var o = (g.options || []).filter(function (x) { return x.name === name; });
@@ -386,7 +403,7 @@ $('#arcadeGames').on('change', '.gEnabled', function () {
             .then(function (d) { return d; }, function () { return $.Deferred().resolve(null); });
     }).then(function (d) {
         if (d && typeof d === 'object' && d.effectRunning && d.effectName && d.effectName !== 'ArcadeTitle') {
-            $('#arcadeError').text(g.model + ' is already running ' + d.effectName + '. Start on its controller pauses it.');
+            $('#arcadeError').text(g.model + ' is already running ' + (arcadeGameOfEffect(d.effectName) || d.effectName) + '. Start on its controller pauses it.');
             return;
         }
         return arcadeCommand('FPP Arcade Button', ['Start - Pressed', g.model]);
@@ -492,7 +509,7 @@ function arcadeRefresh() {
             if (failed && !d) what = 'FPP is not responding';
             else if (!d || typeof d !== 'object') what = 'not found';
             else if (d.effectRunning && d.effectName) what = d.effectName === 'ArcadeTitle' ? 'showing a game title'
-                : (ARCADE_GAMES[d.effectName] ? 'playing ' : 'running ') + d.effectName;
+                : (arcadeGameOfEffect(d.effectName) ? 'playing ' + arcadeGameOfEffect(d.effectName) : 'running ' + d.effectName);
             else what = d.isActive ? 'on, nothing running' : 'off';
             html += '<div><b>' + arcadeEsc(m) + '</b>' + arcadeEsc(what) + '</div>';
         });
