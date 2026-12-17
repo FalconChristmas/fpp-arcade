@@ -15,8 +15,21 @@ the games.
 | **Pong** | Two paddles, first to 5. The ball speeds up as the game goes on. | "Pressed" and "Released" for the directions; which buttons move which paddle is the *Controls* option. |
 | **Snake** | Eat, grow, and don't hit the walls or yourself. A second player can join as a blue snake for a duel. | The four directions steer. A or B brings in the second snake, then B turns it left and A right. |
 | **Breakout** | Fifteen levels of bricks, some of them metal, with power-up capsules (wider paddle, sticky paddle, lasers, triple ball and more), three lives, and a snowman to beat at the end. | Left/Right, "Pressed" and "Released". A, B or Fire launches the ball and fires the lasers. |
+| **Stacker** | A row of blocks slides back and forth; drop it on the stack and whatever overhangs falls off. Each level is a taller, faster tower. Two players can race side by side. | Any direction, A, B or Fire drops the row. The other control (a direction, or A/B) at the start of a level makes it a race. |
+| **Flap** | Flap through the gaps in the pipes. A second player can join as a blue bird. | Up flaps the yellow bird; A or B the blue one. |
+| **Light Memory** | Watch the sequence of lit triangles, then repeat it. It grows by one each round. | The four directions, one per triangle. |
+| **Frogger** | Hop across the road and the river to the far side. Each level is faster. | The four directions hop. A speeds the traffic up a step, B slows it back down to the level's own speed. |
+| **Maze Chase** | Eat the dots and dodge the ghosts, in a new maze every level. | The four directions turn. |
+| **Barrel Climb** | Climb the girders to the person at the top while barrels roll down. | The four directions, "Pressed" and "Released": Left/Right walk, Up/Down climb. A jumps. |
+| **Star Defenders** | Hold off the marching aliens from behind the shields. A new formation each wave, with divers and armoured aliens later on, and capsules to catch for new weapons. | Left/Right, "Pressed" and "Released". A fires (hold to repeat; Up also fires), B is the laser. |
+| **Asteroid Orbit** | Fly through asteroids that pull on you. Land gently on one to reload; a black hole leads to the next sector. | The directions thrust, "Pressed" and "Released" (the diagonals too, where the controller has them). A fires, B is the shockwave. |
+| **Stick Bridge** | Grow a candy cane up from your gift box and drop it across the gap to walk over; land it on the red bow for a PERFECT. Two players can split the model. | Hold any direction, or A/B, to grow it; let go to drop it. The other control before the first drop brings in a second player. |
+| **Sky Jump** | Blast off and keep climbing on coins and blasts; a star smashes through clouds, bats and meteors. Fall off the bottom and it's over. Two players can race on the same course. | Up launches, Left/Right steer, "Pressed" and "Released"; or B and A steer left and right. The other control before launch starts a race. |
+| **Reindeer Run** | An endless runner on a snowy night: jump the logs, presents, snowmen and creeks, duck the boughs, icicles and owls, and grab candy canes. A second reindeer can join in a lane of its own. | Up jumps (hold for higher), Down ducks. A and B do the same for the second reindeer. |
+| **Road Race** | Drive down a snowy road past the traffic as it speeds up, with presents for points, turbo stars, a snowplough and oncoming cars. A second player gets a road of their own. | Up/Down change lane; alone, Right is faster and Left brakes. B and A (up and down) drive the second car. |
+| **Snowball Fight** | Two teams of elves on snowy hills over icy water take turns throwing snowballs against the wind. Every snowball blows a crater in the snow and knocks elves off ledges and into the water. Alone, the computer plays green. | On your turn: Left/Right walk, Up/Down aim, hold A and let go to throw, B hops. A at the start of the computer's turn takes its team over. |
 
-All four move by the clock rather than by the frame, so they play at the same speed on any
+They all move by the clock rather than by the frame, so they play at the same speed on any
 model, and each one's size, speed and layout can be set in its options on the Arcade Games
 page, which explains each option under it. With no options set they size themselves to
 the model.
@@ -29,8 +42,9 @@ the model.
 - **Start**, or any other button, starts the game whose title is showing.
 - **Start** during a game pauses it and opens a menu: *Resume*, *Restart*, *Exit*. Up and Down
   move through it; Start or Fire picks. On a model too short for three lines it shows one
-  entry at a time. A game left paused for a minute with nobody at the menu ends, so
-  an abandoned game doesn't hold the model.
+  entry at a time. A game left paused for a minute with nobody at the menu ends, and
+  so does one where no button has been pressed for two minutes, so an abandoned game
+  doesn't hold the model.
 
 The titles and the menu fit the model: a name too wide for it scrolls past, and on a dense
 panel (128 x 64 and up) the letters are drawn two or three times the size.
@@ -49,6 +63,24 @@ Two pages are added to the FPP UI:
 - **Input/Output Setup → FPP Arcade Joysticks** — map a connected USB joystick or gamepad to
   the arcade button/axis commands. Detected controllers are listed automatically; "Set Defaults"
   fills in a standard mapping for a game pad or a dance mat.
+
+### Two players
+
+Snake, Stacker, Flap, Stick Bridge, Sky Jump, Reindeer Run, Road Race and Snowball Fight can be
+played by two, and each has a **Two players** option:
+
+- **Yes, on one controller** (the default): the directions are the first player's and the A/B
+  buttons the second's, who joins by pressing them. A second controller, if there is one, works
+  just like the first.
+- **Yes, with two controllers**: the second controller - the one whose name on the Joysticks page
+  ends in 2 - is the second player's, and the first controller is all the first player's, A/B
+  included. The second player joins by pressing anything on theirs.
+- **No**: one player, and every button plays that player, so a stray press can't split the model
+  or bring in a player nobody is playing.
+
+In Snowball Fight the computer plays the green team until a second player takes it over (A at the
+start of its turn on one controller, or the second controller's first press); with No it always
+does.
 
 ## Commands
 

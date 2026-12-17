@@ -47,6 +47,17 @@ extern "C" {
 #include "FPPPong.h"
 #include "FPPSnake.h"
 #include "FPPBreakout.h"
+#include "FPPSimpleGames.h"
+#include "FPPFrogger.h"
+#include "FPPMazeChase.h"
+#include "FPPBarrelClimb.h"
+#include "FPPStarDefenders.h"
+#include "FPPAsteroidOrbit.h"
+#include "FPPStickBridge.h"
+#include "FPPSkyJump.h"
+#include "FPPReindeerRun.h"
+#include "FPPRoadRace.h"
+#include "FPPSnowballFight.h"
 
 
 static std::vector<std::string> BUTTONS({
@@ -332,12 +343,53 @@ public:
         if (game == "Breakout") {
             return new FPPBreakout(config);
         }
+        if (game == "Frogger") {
+            return new FPPFrogger(config);
+        }
+        if (game == "Maze Chase") {
+            return new FPPMazeChase(config);
+        }
+        if (game == "Barrel Climb") {
+            return new FPPBarrelClimb(config);
+        }
+        if (game == "Star Defenders") {
+            return new FPPStarDefenders(config);
+        }
+        if (game == "Asteroid Orbit") {
+            return new FPPAsteroidOrbit(config);
+        }
+        if (game == "Stick Bridge") {
+            return new FPPStickBridge(config);
+        }
+        if (game == "Sky Jump") {
+            return new FPPSkyJump(config);
+        }
+        if (game == "Reindeer Run") {
+            return new FPPReindeerRun(config);
+        }
+        if (game == "Road Race") {
+            return new FPPRoadRace(config);
+        }
+        if (game == "Snowball Fight") {
+            return new FPPSnowballFight(config);
+        }
+        if (game == "Stacker") {
+            return new FPPStacker(config);
+        }
+        if (game == "Flap") {
+            return new FPPFlap(config);
+        }
+        if (game == "Light Memory") {
+            return new FPPLightMemory(config);
+        }
         return nullptr;
     }
     
 
     void handleButton(std::list<FPPArcadeGame *> &games, const std::string &button, const std::vector<std::string> &args) {
-        arcadeButton(games, button);   // FPPArcadeGame.cpp
+        // A press from a controller comes with the controller's name (see
+        // processEvent), for the games with a second player.
+        arcadeButton(games, button, args.size() > 2 ? args[2] : "");   // FPPArcadeGame.cpp
     }
     std::unique_ptr<Command::Result>  selectGame(const std::vector<std::string> &args) {
         int idx = std::atoi(args[0].c_str());
@@ -645,10 +697,23 @@ public:
                 if (f->second["command"] == "FPP Arcade Axis") {
                     Json::Value val = f->second;
                     val["args"][2] = std::to_string(value);
-                    size_t colonPos = ev.find(':');
+                    // The name is everything before the last ':' ("name:a3"):
+                    // a controller's name can have colons of its own.
+                    size_t colonPos = ev.rfind(':');
                     if (colonPos != std::string::npos) {
                         val["args"][3] = ev.substr(0, colonPos);
                     }
+                    CommandManager::INSTANCE.run(val);
+                } else if (f->second["command"] == "FPP Arcade Button") {
+                    // With the controller's name after the button and the
+                    // model, so a second controller can be the second player.
+                    Json::Value val = f->second;
+                    if (val["args"].size() < 2) {
+                        val["args"][1] = "";
+                    }
+                    // "name:button:state", and the name can have colons.
+                    const size_t state = ev.rfind(':');
+                    val["args"][2] = ev.substr(0, state == std::string::npos ? state : ev.rfind(':', state - 1));
                     CommandManager::INSTANCE.run(val);
                 } else {
                     CommandManager::INSTANCE.run(f->second);

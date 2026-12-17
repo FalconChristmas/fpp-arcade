@@ -11,6 +11,8 @@ public:
     virtual const std::string &getName() override;
 
     virtual void button(const std::string &button) override;
+    // With Two Players on two controllers, the second one is the blue snake's.
+    bool secondControllerPlays() override { return twoPlayersOption() == 2; }
 };
 
 

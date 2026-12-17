@@ -3,6 +3,9 @@
 
 #include <atomic>
 #include <chrono>
+#include <map>
+#include <array>
+#include <cmath>
 #include <list>
 #include <string>
 #include <vector>
@@ -26,13 +29,32 @@ void arcadeShowTitle(FPPArcadeGame *game);
 // A button for a model's games, front first: Select moves to the next game
 // and shows its title, Start starts the front one or pauses it, anything
 // else goes to it. Also Restart and Exit from the pause menu.
-void arcadeButton(std::list<FPPArcadeGame *> &games, const std::string &button);
+// Which player a button name is from, for a game told about a second
+// controller (FPPArcadeGame::fromController): 1, with the " 2" taken off the
+// name, or 0.
+inline int arcadePlayerOf(std::string &name) {
+    if (name.ends_with(" 2")) {
+        name.resize(name.size() - 2);
+        return 1;
+    }
+    return 0;
+}
+// joystickName is the controller the press came from, when it came from one
+// (see FPPArcadeGame::fromController).
+void arcadeButton(std::list<FPPArcadeGame *> &games, const std::string &button, const std::string &joystickName = "");
 
 // A number from an option's text: def if it is blank or not a number (and,
 // for a float, if it isn't finite). A setting cleared on the settings page is
 // saved as "", and that must not throw out of loading the games.
 int arcadeToInt(const std::string &v, int def);
 float arcadeToFloat(const std::string &v, float def);
+
+// How many LEDs each way a game pixel is on a model, from a game's Pixel
+// Scaling setting: the setting itself, or with 0 (Automatic) as many as leave
+// the game about 60 x 25 pixels to play on - 1 on anything under 120 x 50,
+// 2 on a 128 x 64 panel, 3 on 192 x 96. Never so many that the game has
+// fewer than 24 x 12 pixels.
+int arcadeGameScale(PixelOverlayModel *m, int setting);
 
 // The axes FPP Arcade Axis takes: Up -> Down, Left -> Right, Down -> Up, Right -> Left.
 extern std::vector<std::string> AXIS;
@@ -71,6 +93,35 @@ public:
     // An option as a whole number; def if it isn't set or isn't a number.
     int findIntOption(const std::string &s, int def);
     float findFloatOption(const std::string &s, float def);
+    // The Extra Life setting of the games with levels and lives: a life for
+    // every so many levels (waves, sectors) cleared, 0 for none.
+    int extraLifeOption() { return std::clamp(findIntOption("Extra Life", 3), 0, 99); }
+    // The two sizing options. 0 fills the model; see
+    // FPPArcadeGameEffect::setPlayfield().
+    int playfieldWidthOption()  { return findIntOption("Playfield Width", 0); }
+    int playfieldHeightOption() { return findIntOption("Playfield Height", 0); }
+    // Pixel Scaling for the games drawn on an ArcadeCanvas: 0 is Automatic
+    // (see arcadeGameScale()).
+    int pixelScaleOption() { return std::clamp(findIntOption("Pixel Scaling", 0), 0, 20); }
+    // Two Players, for the games a second player can join:
+    //   0  No: one player, and every control plays that player, so a stray
+    //      press can't split the model or bring in a player nobody is playing.
+    //   1  One controller (the default, and what a config saved before the
+    //      setting existed means): the directions are the first player's and
+    //      A/B the second's, whichever controller they come from.
+    //   2  Two controllers: the second controller - one whose name on the
+    //      Joysticks page ends in 2 - is the second player's, all of it, and
+    //      everything else is the first player's.
+    int twoPlayersOption() { return std::clamp(findIntOption("Two Players", 1), 0, 2); }
+    // For a game with that setting: whether a second controller's presses
+    // should come marked as the second player's (see fromController()).
+    virtual bool secondControllerPlays() { return false; }
+    // A press or release ("Up - Pressed") as the game should see it, given
+    // the controller it came from. With secondControllerPlays(), one from a
+    // second controller has " 2" after the button's name ("Up 2 - Pressed";
+    // arcadePlayerOf() takes it off again). Start and Select never have, nor
+    // a press while the pause menu is up: the menu is anyone's.
+    std::string fromController(const std::string &button, const std::string &joystickName);
 
     int getIdx() const { return idx; };
     void setIdx(int i) { idx = i; }
@@ -79,7 +130,10 @@ protected:
     
     std::string modelName;    
     Json::Value config;
-    int lastValues[2];
+    // The last value each controller sent on the up/down and left/right
+    // axes, by controller name: a release is worked out from it, and two
+    // controllers held at once mustn't take each other's.
+    std::map<std::string, std::array<int, 2>> lastValues;
     int idx;
 };
 
@@ -88,6 +142,52 @@ class FPPArcadeGameEffect : public RunningEffect {
 public:
     FPPArcadeGameEffect(PixelOverlayModel *m);
     virtual ~FPPArcadeGameEffect();
+
+    // Lines of 3x5 text centred on the model over a black box, so a busy
+    // playfield doesn't show through the letters. Draws as many lines as fit.
+    void textBox(const std::vector<std::string> &lines, int r, int g, int b);
+    // The least textBox() makes its letters, where they fit: a game drawn at
+    // a Pixel Scaling sets it to that, so GAME OVER is no smaller than the game.
+    int textScaleMin = 1;
+    // For a game drawn on an ArcadeCanvas: sizes the canvas to the model at
+    // the game's Pixel Scaling (arcadeGameScale()) - less, if that would
+    // leave the game fewer than minW x minH pixels - and gives back the
+    // game's size in W and H. After it, letters drawn with the default scale
+    // (no scl, no PanelTransform) are in game pixels, as the canvas is.
+    template <typename CANVAS>
+    void sizeGame(CANVAS &c, int pixelScale, int minW, int minH, int &W, int &H) {
+        int mw = 0, mh = 0;
+        const int s = gameScaleFor(pixelScale, minW, minH, mw, mh);
+        c.resize(mw, mh, s);
+        W = std::max(minW, c.W);
+        H = std::max(minH, c.H);
+        useGameScale(c.W, c.H, s);
+    }
+    // Its two halves: the scale to use and the model's size in LEDs; and
+    // putting the letters in game pixels.
+    int gameScaleFor(int pixelScale, int minW, int minH, int &ledsW, int &ledsH) const;
+    void useGameScale(int gameW, int gameH, int s);
+
+    // For games that leave the copy to the lights to FPP's output loop
+    // (setOverlayBufferDirty) and draw a frame in more than one pass - the
+    // picture, then the score over it. That loop copies whenever it runs, so
+    // it could take a frame the game was still drawing: the picture without
+    // the score, which showed as the score flickering. beginFrame() withdraws
+    // a finished frame FPP hasn't taken yet before drawing over it (the one
+    // already on the lights stays up), and endFrame() offers the next once
+    // it's complete.
+    void beginFrame();
+    void endFrame();
+
+    // Extra lives (the Extra Life setting): whether clearing a level, with
+    // `cleared` levels cleared in all, earns one - every `every` levels. The
+    // games give it as play starts on the next level, and its icon blinks
+    // for LIFE_BLINK_SECS. Lives are shown the same way in every game: the
+    // spare ones, waiting after the one being played, so the last life shows
+    // none.
+    static bool earnsExtraLife(int every, int cleared) { return every > 0 && cleared > 0 && cleared % every == 0; }
+    static constexpr float LIFE_BLINK_SECS = 2.4f;
+    static bool lifeBlinkOff(float t) { return t > 0 && std::fmod(t, 0.3f) < 0.15f; }
 
     // A game's own button() calls menuButton() first, while a game is on, and
     // does nothing more with a press it returns true for: Start, which opens
@@ -118,7 +218,9 @@ public:
     // afresh (see arcadeButton). A game that can reset itself overrides it.
     virtual void restart();
     void activatePauseSelection();
-    bool isPaused() const { return paused; }
+    // Paused - or left alone so long that it's about to end (untouched()):
+    // either way update() has only to return updatePaused().
+    bool isPaused() const { return paused || untouched(); }
     // Exit or Restart was picked on the pause menu; true once.
     bool takeExit() { return exitWanted.exchange(false); }
     bool takeRestart() { return restartWanted.exchange(false); }
@@ -154,9 +256,17 @@ public:
     // A game left paused this long with nobody touching the menu ends, as
     // if Exit were picked, so an abandoned game doesn't hold its model.
     static constexpr int PAUSE_TIMEOUT_MS = 60000;
+    // And a game nobody has pressed a button in for this long ends the same
+    // way, paused or not: one waiting for its first move, or walked away
+    // from part way through, would otherwise hold its model for good.
+    static constexpr int IDLE_TIMEOUT_MS = 120000;
+    bool untouched() const {
+        return std::chrono::steady_clock::now() - lastPress >= std::chrono::milliseconds(IDLE_TIMEOUT_MS);
+    }
 protected:
     // One frame while paused: draws the menu, or, once the menu has sat
-    // untouched for PAUSE_TIMEOUT_MS, clears the model and ends the effect.
+    // untouched for PAUSE_TIMEOUT_MS or the game for IDLE_TIMEOUT_MS, clears
+    // the model and ends the effect.
     int32_t updatePaused();
     void drawPauseMenu();
     virtual void handlePauseInput(const std::string &button);
@@ -168,6 +278,9 @@ protected:
     // When the menu was opened or last moved; updatePaused() times out from it.
     std::chrono::steady_clock::time_point pauseTouched;
     bool pauseTimedOut = false;
+    // The last press of any button, from menuButton(); the game's start
+    // until there is one.
+    std::chrono::steady_clock::time_point lastPress = std::chrono::steady_clock::now();
     std::chrono::steady_clock::time_point lastFrameTime = std::chrono::steady_clock::now();
     bool firstFrame = true;
 };

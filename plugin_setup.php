@@ -118,7 +118,28 @@ var ARCADE_PS = { name: 'Pixel Scaling', label: 'Pixel scaling', type: 'number',
                   hint: 'Each game cell is this many LEDs square.' };
 var ARCADE_PW = { name: 'Playfield Width', label: 'Playfield width', type: 'number', def: 0, min: 0, max: 500, hint: 'In game cells. 0 fills the model.' };
 var ARCADE_PH = { name: 'Playfield Height', label: 'Playfield height', type: 'number', def: 0, min: 0, max: 500, hint: 'In game cells. 0 fills the model.' };
+// For a game with a smallest playfield (in cells, walls and borders included).
+function ARCADE_PF(w, h) {
+    var least = ' A smaller size plays at the smallest the game can use, ' + w + ' x ' + h + '.';
+    return [{ name: 'Playfield Width', label: 'Playfield width', type: 'number', def: 0, min: 0, max: 500, hint: ARCADE_PW.hint + least },
+            { name: 'Playfield Height', label: 'Playfield height', type: 'number', def: 0, min: 0, max: 500, hint: ARCADE_PH.hint + least }];
+}
+// For the games drawn on a canvas (ArcadeCanvas.h): 0 picks a scale from the model's size.
+var ARCADE_PSA_HINT = 'How many LEDs each way a game pixel is, for a dense panel. 0 picks one: 1 on a model under 120 x 50, 2 on 128 x 64, 3 on 192 x 96.';
+var ARCADE_PSA = { name: 'Pixel Scaling', label: 'Pixel scaling', type: 'number', def: 0, min: 0, max: 20, hint: ARCADE_PSA_HINT };
+var ARCADE_LIVES = { name: 'Lives', label: 'Lives', type: 'number', def: 3, min: 1, max: 9 };
+// Extra Life, for the games with levels and lives; what = 'levels', 'waves'...
+function ARCADE_EXTRA(what) {
+    return { name: 'Extra Life', label: 'Extra life every (' + what + ')', type: 'number', def: 3, min: 0, max: 99,
+             hint: 'A life for every so many ' + what + ' cleared, given as the next one starts. 0 for none.' };
+}
 var ARCADE_YESNO = [['1', 'Yes'], ['0', 'No']];
+// For the games a second player joins by pressing the other control.
+var ARCADE_TWO_CHOICES = [['1', 'Yes, on one controller'], ['2', 'Yes, with two controllers'], ['0', 'No']];
+var ARCADE_TWO = { name: 'Two Players', label: 'Two players', type: 'select', def: '1', choices: ARCADE_TWO_CHOICES,
+                   hint: 'On one controller: the directions are the first player\'s and A/B the second\'s. With two controllers: the second one (the one whose name on the Joysticks page ends in 2) is the second player\'s, and all of the first is the first player\'s. No keeps it to one player, so a stray press can\'t bring in a second.' };
+var ARCADE_TWO_TEAMS = { name: 'Two Players', label: 'Two players', type: 'select', def: '1', choices: ARCADE_TWO_CHOICES,
+                   hint: 'On one controller: the computer plays green until someone presses A at the start of its turn, then the two teams pass the controller. With two controllers: green is the second controller\'s (the one whose name on the Joysticks page ends in 2), from its first press. No: the computer always plays green.' };
 
 var ARCADE_GAMES = {
     'Tetris': { about: 'Falling blocks.', controls: ['Left/Right move', 'Up or A rotate', 'B rotate back', 'Down faster'],
@@ -135,7 +156,7 @@ var ARCADE_GAMES = {
                   { name: 'Speed Up', label: 'Seconds to top speed', type: 'number', def: 90, min: 5, max: 1800,
                     hint: 'Seconds of play before the ball is at its fastest.' }, ARCADE_PW, ARCADE_PH] },
     'Snake': { about: 'Eat, grow, and don\'t hit yourself. A second player joins with A or B for a duel.',
-        controls: ['Directions steer', 'A/B: the second snake (B turns left, A right)'], options: [ARCADE_PS, ARCADE_PW, ARCADE_PH] },
+        controls: ['Directions steer', 'A/B: the second snake (B turns left, A right)'], options: [ARCADE_TWO, ARCADE_PS].concat(ARCADE_PF(8, 6)) },
     'Breakout': { about: 'Bat the ball into the bricks, with power-ups.', controls: ['Left/Right move', 'A/B launch or fire'],
         options: [{ name: 'Brick Width', label: 'Brick width', type: 'number', def: 0, min: 0, max: 100, hint: 'LEDs. 0 picks one.' },
                   { name: 'Brick Spacing', label: 'Gap between bricks', type: 'select', def: '1', choices: ARCADE_YESNO, hint: 'Side by side.' },
@@ -154,9 +175,74 @@ var ARCADE_GAMES = {
                     hint: 'Percent of broken bricks that drop a power-up capsule.' },
                   { name: 'Boss Hits', label: 'Final boss hits', type: 'number', def: 16, min: 0, max: 99,
                     hint: 'After the last level, a snowman throwing snowballs: the hits it takes to beat him. 0 leaves him out.' },
-                  { name: 'Playfield Width', label: 'Playfield width', type: 'number', def: 0, min: 0, max: 500, hint: 'In LEDs. 0 fits the bricks.' }] }
+                  { name: 'Playfield Width', label: 'Playfield width', type: 'number', def: 0, min: 0, max: 500, hint: 'In LEDs. 0 fits the bricks.' }] },
+    'Frogger': { about: 'Hop across the road and the river.', controls: ['Directions hop', 'A traffic faster', 'B traffic slower'],
+        options: [ARCADE_PSA, { name: 'Lanes', label: 'Lanes', type: 'number', def: 5, min: 1, max: 20 },
+                  { name: 'River Speed', label: 'River speed', type: 'number', def: 1, min: 1, max: 10 },
+                  { name: 'Road Speed', label: 'Road speed', type: 'number', def: 1, min: 1, max: 10 },
+                  { name: 'Speed Variability', label: 'Speed variety (%)', type: 'number', def: 20, min: 0, max: 100, hint: 'How much lanes differ from each other.' },
+                  ARCADE_EXTRA('levels')].concat(ARCADE_PF(12, 7)) },
+    'Maze Chase': { about: 'Eat the dots, dodge the ghosts. A new maze every level.', controls: ['Directions turn'],
+        options: [ARCADE_LIVES, { name: 'Lives Per Level', label: 'Extra lives each level', type: 'number', def: 2, min: 0, max: 9,
+                           hint: 'Lives earned for clearing a level, given as the next one starts (up to 9 in all). 0 for none.' },
+                  { name: 'Narrow From', label: 'Narrow maze from level', type: 'number', def: 4, min: 0, max: 99,
+                           hint: 'Levels before this have paths two LEDs wide; from this level on, one LED. 0 keeps them wide.' }, ARCADE_PSA] },
+    'Barrel Climb': { about: 'Climb the girders and reach the person at the top while barrels roll down.',
+        controls: ['Left/Right walk (hold)', 'Up/Down climb', 'A jump'],
+        options: [ARCADE_LIVES, ARCADE_EXTRA('levels'),
+                  { name: 'Barrels Every', label: 'Barrels every (seconds)', type: 'number', def: 6, min: 1, max: 30, step: 0.1,
+                    hint: 'How often the ape throws on level 1.' },
+                  { name: 'Barrels Sooner', label: 'Sooner each level (seconds)', type: 'number', def: 0.6, min: 0, max: 10, step: 0.1,
+                    hint: 'How much more often it throws on each new level. 0 keeps it the same.' },
+                  { name: 'Fastest Barrels', label: 'Fastest (seconds)', type: 'number', def: 3.2, min: 0.8, max: 20, step: 0.1,
+                    hint: 'The quickest it ever gets.' },
+                  { name: 'Short From', label: 'More girders from level', type: 'number', def: 6, min: 0, max: 99,
+                    hint: 'From this level the climber is two LEDs tall and the girders closer together, so there are more of them to climb (six on a 25-tall wall, from five). 0 keeps three-LED climbers.' }, ARCADE_PSA] },
+    'Star Defenders': { about: 'Hold off the marching aliens from behind the shields. A new formation each wave, armoured aliens from wave 4, divers from wave 3, and capsules to catch for new weapons.',
+        controls: ['Left/Right move (hold)', 'A fire', 'B laser'],
+        options: [ARCADE_LIVES, ARCADE_EXTRA('waves'), { name: 'Start Wave', label: 'Start at wave', type: 'number', def: 1, min: 1, max: 99,
+                           hint: 'Higher starts harder: later formations, armour and divers.' }, ARCADE_PSA] },
+    'Asteroid Orbit': { about: 'Fly through asteroids that pull on you. Land gently to reload; a black hole leads to the next sector.',
+        controls: ['Directions thrust (hold)', 'A fire', 'B shockwave'],
+        options: [{ name: 'Asteroids', label: 'Asteroids at the start', type: 'number', def: 0, min: 0, max: 12, hint: '0 fits the model.' },
+                  { name: 'Gravity', label: 'Gravity (%)', type: 'number', def: 100, min: 0, max: 300 }, ARCADE_LIVES,
+                  ARCADE_EXTRA('sectors'), ARCADE_PSA] },
+    'Stick Bridge': { about: 'Hold to grow a candy cane up from your gift box, let go to drop it across the gap, and walk over; land it on the red bow for a PERFECT. Two players split the wall.',
+        controls: ['Hold any direction (or A/B) to grow, let go to drop', 'The other control before the first drop: two players'], options: [ARCADE_TWO, ARCADE_PSA] },
+    'Sky Jump': { about: 'Blast off and keep climbing on coins and blasts; a star smashes through clouds, bats and meteors. Fall off the bottom and it\'s over. Two players race side by side on the same course.',
+        controls: ['Up launch, Left/Right steer', 'A/B: launch, B left, A right', 'The other control before launch (or just after): a race'],
+        options: [{ name: 'Lives', label: 'Lives', type: 'number', def: 1, min: 1, max: 9, hint: 'Falls each climber can take; all but the last blast it back up from the bottom.' },
+                  { name: 'Speed', label: 'Speed (%)', type: 'number', def: 100, min: 50, max: 200, hint: 'The pace of the whole game. Lower is easier to follow on the wall.' }, ARCADE_TWO, ARCADE_PSA] },
+    'Reindeer Run': { about: 'An endless runner on a snowy night: jump the logs, presents, snowmen and creeks, duck the boughs, icicles and owls, and grab candy canes. A second reindeer joins in a lane of its own.',
+        controls: ['Up jump (hold: higher), Down duck', 'A/B: a second reindeer (A jump, B duck)'],
+        options: [{ name: 'Speed', label: 'Speed (%)', type: 'number', def: 100, min: 25, max: 300, hint: 'Slows or speeds up the whole game, jumps included, so it plays the same with more or less time to react.' },
+                  { name: 'Speed Up', label: 'Seconds to top speed', type: 'number', def: 80, min: 10, max: 900, hint: 'How long the run takes to reach top speed, in six steps.' }, ARCADE_TWO, ARCADE_PSA] },
+    'Road Race': { about: 'Drive down a snowy road past the traffic as it speeds up: presents for points, turbo stars, a snowplough and oncoming cars. A second player joins with the other control and the wall splits into two roads.',
+        controls: ['Up/Down: change lane (alone, Right faster, Left brake)', 'B/A: the blue car (B up, A down)', 'The other control any time: a second car joins'],
+        options: [ARCADE_LIVES, ARCADE_TWO, ARCADE_PSA] },
+    'Snowball Fight': { about: 'Two teams of elves on snowy hills over icy water take turns throwing snowballs against the wind, like the artillery games with worms: walk, hop, aim, throw. Every snowball blows a crater in the snow and knocks elves away from the blast - off ledges and into the water. The last team standing wins. Alone, the computer plays green.',
+        controls: ['On your turn: Left/Right walk, B hop', 'Up/Down aim, hold A to charge, let go to throw', 'A at the start of the computer\'s turn: play that team'],
+        options: [{ name: 'Elves', label: 'Elves a team', type: 'number', def: 3, min: 1, max: 3, hint: 'Two at most on a wall under 40 wide.' },
+                  { name: 'Health', label: 'Health each elf', type: 'number', def: 4, min: 1, max: 9, hint: 'A direct hit costs 2, a near miss or a hard landing 1; the water, all of it.' },
+                  { name: 'Turn Time', label: 'Turn time (seconds)', type: 'number', def: 20, min: 5, max: 60, hint: 'Seconds to walk, aim and throw before the turn passes.' },
+                  { name: 'Wind', label: 'Strongest wind', type: 'number', def: 5, min: 0, max: 10, hint: '0 for no wind; 5 drifts a throw across the wall about 9 LEDs.' },
+                  { name: 'Computer Skill', label: 'Computer skill', type: 'number', def: 3, min: 1, max: 5, hint: 'How well the computer aims when it plays the green elf.' }, ARCADE_TWO_TEAMS, ARCADE_PSA] },
+    'Stacker': { about: 'Drop the sliding row onto the stack; the overhang falls off. Two players race side by side.',
+        controls: ['Directions or A/B drop', 'The other control at a level start: a race'], options: [ARCADE_TWO, ARCADE_PSA] },
+    'Flap': { about: 'Flap through the gaps in the pipes, one bird or two.', controls: ['Up: the yellow bird', 'A/B: the blue bird'],
+        options: [ARCADE_TWO, { name: 'Pixel Scaling', label: 'Pixel scaling', type: 'number', def: 0, min: 0, max: 20,
+                    hint: ARCADE_PSA_HINT + ' At 2 or more the bird and pipes are drawn in finer detail, not just bigger.' }] },
+    'Light Memory': { about: 'Repeat the growing sequence of lit triangles.', controls: ['Directions, one per triangle'], options: [ARCADE_PSA] }
 };
 
+// The game a running effect is: an effect's name is its game's without the
+// spaces ("MazeChase"). '' for an effect that isn't one of ours.
+function arcadeGameOfEffect(effect) {
+    for (var name in ARCADE_GAMES) {
+        if (name.replace(/ /g, '') === effect) return name;
+    }
+    return '';
+}
 function arcadeEsc(s) { return $('<div>').text(String(s)).html().replace(/"/g, '&quot;'); }
 function arcadeOpt(g, name) {
     var o = (g.options || []).filter(function (x) { return x.name === name; });
@@ -317,7 +403,7 @@ $('#arcadeGames').on('change', '.gEnabled', function () {
             .then(function (d) { return d; }, function () { return $.Deferred().resolve(null); });
     }).then(function (d) {
         if (d && typeof d === 'object' && d.effectRunning && d.effectName && d.effectName !== 'ArcadeTitle') {
-            $('#arcadeError').text(g.model + ' is already running ' + d.effectName + '. Start on its controller pauses it.');
+            $('#arcadeError').text(g.model + ' is already running ' + (arcadeGameOfEffect(d.effectName) || d.effectName) + '. Start on its controller pauses it.');
             return;
         }
         return arcadeCommand('FPP Arcade Button', ['Start - Pressed', g.model]);
@@ -423,7 +509,7 @@ function arcadeRefresh() {
             if (failed && !d) what = 'FPP is not responding';
             else if (!d || typeof d !== 'object') what = 'not found';
             else if (d.effectRunning && d.effectName) what = d.effectName === 'ArcadeTitle' ? 'showing a game title'
-                : (ARCADE_GAMES[d.effectName] ? 'playing ' : 'running ') + d.effectName;
+                : (arcadeGameOfEffect(d.effectName) ? 'playing ' + arcadeGameOfEffect(d.effectName) : 'running ' + d.effectName);
             else what = d.isActive ? 'on, nothing running' : 'off';
             html += '<div><b>' + arcadeEsc(m) + '</b>' + arcadeEsc(what) + '</div>';
         });
