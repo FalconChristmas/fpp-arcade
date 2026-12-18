@@ -82,6 +82,21 @@ In Snowball Fight the computer plays the green team until a second player takes 
 start of its turn on one controller, or the second controller's first press); with No it always
 does.
 
+### Sound
+
+The games have sound effects, off until **Sound effects** is ticked in the Sound section of the
+Arcade Games page, which also has their volume and where they play (Linux only, through ALSA):
+
+- **Automatic** is ALSA's default device, which is where FPP's own audio goes: on FPP 10 the games
+  are mixed with any media FPP is playing.
+- A **sound card picked by name** is opened by the games directly, for a card of their own such
+  as a USB one. While anything else is playing on that card the games are silent; they try it
+  again every few seconds, and a card plugged in later is picked up the same way.
+- The sounds come with the plugin, in `sounds/<game>/`. [SOUNDS.md](SOUNDS.md) lists each game's
+  sounds and when they play, and how they were made.
+- To replace one, put a 16-bit WAV file of the same name in
+  `media/plugindata/fpp-arcade/sounds/<game>/` on the player and save the Arcade Games page.
+
 ## Commands
 
 The plugin registers three FPP Commands:

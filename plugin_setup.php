@@ -38,6 +38,7 @@ $pluginName = basename(dirname(__FILE__));
 #arcadePage .arcadeStatus div { margin: 2px 0; }
 #arcadePage .arcadeStatus b { display: inline-block; min-width: 190px; }
 #arcadePage .arcadeError { color: #d9534f; margin-left: 10px; }
+#arcadePage .arcadeSound > div { margin: 0 0 10px 0; }
 #arcadePage .arcadeDirty { color: #d98e04; margin-left: 10px; display: none; }
 #arcadePage h3 { margin: 26px 0 8px 0; font-size: 1.15em; }
 
@@ -101,6 +102,36 @@ Saving applies straight away, without restarting FPP, and stops any game being p
     <input type="button" value="Add" class="buttons genericButton" onclick="arcadeAdd();">
 </div>
 <div class="hint">It goes at the end of the list. Click Save to keep it.</div>
+
+<h3>Sound</h3>
+<div id="arcadeSound" class="arcadeSound">
+    <div><label><input type="checkbox" id="arcadeSoundOn"> Sound effects</label>
+        <div class="hint">Each game plays the sounds that come with the plugin through a sound card on this player. To replace
+        one, put a WAV file of the same name in <code>media/plugindata/fpp-arcade/sounds/&lt;game&gt;/</code> (the game's name
+        in lower case with no spaces: <code>mazechase</code>); <code>SOUNDS.md</code> in the plugin lists the names.</div></div>
+    <div class="arcadeSoundMore"><label>Sound card
+        <select id="arcadeSoundDevice">
+            <option value="auto">Automatic (FPP's audio output)</option>
+<?
+// The player's sound cards, by ALSA's own name for each (which stays the same
+// when the card numbers change), so a player with onboard sound and a USB
+// card can say which. /proc/asound/cards: " 1 [Device         ]: USB-Audio - USB Audio Device".
+if (is_readable('/proc/asound/cards')) {
+    foreach (file('/proc/asound/cards') as $line) {
+        if (preg_match('/^\s*\d+\s+\[(\S+)\s*\]:\s*(.*?)\s*$/', $line, $m) && stripos($m[2], 'Dummy') === false) {
+            $what = preg_replace('/^.*? - /', '', $m[2]);
+            echo '            <option value="plughw:CARD=' . htmlspecialchars($m[1]) . ',DEV=0">' . htmlspecialchars($what) . "</option>\n";
+        }
+    }
+}
+?>
+        </select></label>
+        <div class="hint">Automatic plays where FPP's own audio plays, mixed with any media. A card picked by name is opened
+        by the games directly, for a card of their own: while anything else is playing on it they are silent, and try it
+        again every few seconds.</div></div>
+    <div class="arcadeSoundMore"><label>Volume (%)
+        <input type="number" id="arcadeSoundVolume" min="0" max="100" step="1" style="width: 80px"></label></div>
+</div>
 </div>
 
 <script>
@@ -274,6 +305,39 @@ function arcadeSetOpt(g, name, v) {
     var o = g.options.filter(function (x) { return x.name === name; });
     if (o.length) o[0].value = v; else g.options.push({ name: name, value: v });
 }
+
+// Sound settings are the file's "sound" object: {enabled, device, volume}.
+// Anything else saved there is kept.
+var ARCADE_SOUND_DEFAULTS = { enabled: false, device: 'auto', volume: 80 };
+function arcadeSoundSettings() {
+    var s = arcadeConfig.sound;
+    if (!s || typeof s !== 'object' || Array.isArray(s)) s = arcadeConfig.sound = {};
+    if (typeof s.enabled !== 'boolean') s.enabled = s.enabled === true || s.enabled === 'true' || s.enabled === 1;
+    if (typeof s.device !== 'string' || !s.device) s.device = ARCADE_SOUND_DEFAULTS.device;
+    var v = Number(s.volume);
+    s.volume = (s.volume === '' || s.volume === null || !isFinite(v)) ? ARCADE_SOUND_DEFAULTS.volume : Math.max(0, Math.min(100, Math.round(v)));
+    return s;
+}
+function arcadeShowSound() {
+    var s = arcadeSoundSettings();
+    $('#arcadeSoundOn').prop('checked', s.enabled);
+    if (!$('#arcadeSoundDevice option').filter(function () { return this.value === s.device; }).length) {
+        // A card that isn't plugged in just now: keep it, so saving doesn't lose it.
+        $('#arcadeSoundDevice').append($('<option>').val(s.device).text(s.device + ' (not found)'));
+    }
+    $('#arcadeSoundDevice').val(s.device);
+    $('#arcadeSoundVolume').val(s.volume);
+    $('#arcadeSound .arcadeSoundMore').toggle(s.enabled);
+}
+$(document).on('change', '#arcadeSoundOn, #arcadeSoundDevice, #arcadeSoundVolume', function () {
+    var s = arcadeSoundSettings();
+    s.enabled = $('#arcadeSoundOn').is(':checked');
+    s.device = $('#arcadeSoundDevice').val();
+    var v = parseInt($('#arcadeSoundVolume').val(), 10);
+    s.volume = isNaN(v) ? ARCADE_SOUND_DEFAULTS.volume : Math.max(0, Math.min(100, v));
+    arcadeShowSound();
+    arcadeChanged();
+});
 
 function arcadeIsDirty() { return arcadeEdits !== arcadeSavedEdits; }
 function arcadeShowDirty() { $('#arcadeDirty').toggle(arcadeIsDirty()); }
@@ -534,6 +598,7 @@ $.ajax({ url: 'api/models', dataType: 'json', timeout: 10000 }).done(function (d
     $('#arcadeAddGame').html(Object.keys(ARCADE_GAMES).map(function (g) { return '<option>' + arcadeEsc(g) + '</option>'; }).join(''));
     $('#arcadeAddModel').html(arcadeModels.map(function (m) { return '<option value="' + arcadeEsc(m) + '">' + arcadeEsc(m) + '</option>'; }).join(''));
     arcadeRender();
+    arcadeShowSound();
     if (ARCADE_LOAD_ERROR) {
         $('#arcadeError').text(ARCADE_LOAD_ERROR);
         $('#arcadeSaveButton').prop('disabled', true);
