@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "FPPArcade.h"
+#include "ArcadeSound.h"
 
 #include "common.h"
 #include "log.h"
@@ -106,6 +107,14 @@ void FPPArcadeGameEffect::useGameScale(int gameW, int gameH, int s) {
     }
 }
 
+void FPPArcadeGameEffect::sfx(const std::string &game, const std::string &name, float gain) {
+    ArcadeSound::play(game, name, gain);
+}
+
+void FPPArcadeGameEffect::sfxStop(const std::string &game) {
+    ArcadeSound::stopAll(game);
+}
+
 void FPPArcadeGameEffect::textBox(const std::vector<std::string> &lines, int r, int g, int b) {
     // Letters 2, 3... times the size on a model of 120 x 50 or more, as the
     // titles are (GameTitleEffect::textScale), where they fit.
@@ -186,6 +195,7 @@ public:
 };
 
 void FPPArcadeGame::stop() {
+    ArcadeSound::stopAll(ArcadeSound::folderFor(getName()));
     PixelOverlayModel *m = PixelOverlayManager::INSTANCE.getModel(modelName);
     if (m != nullptr) {
         m->setRunningEffect(new ClearRunningEffect(m), 10);
@@ -656,6 +666,9 @@ bool FPPArcadeGameEffect::menuButton(const std::string &button) {
         // before it is on the model: that Start began the game, so it
         // doesn't also pause it.
         if (isStart && model->getRunningEffect() == this) {
+            // The game's own sounds stop, and the menu's plays.
+            sfxStop(ArcadeSound::folderFor(name()));   // "MazeChase" -> mazechase
+            sfx("arcade", "Pause");
             pause();
             return true;
         }
@@ -710,6 +723,7 @@ int32_t FPPArcadeGameEffect::updatePaused() {
 }
 
 void FPPArcadeGameEffect::resume() {
+    sfx("arcade", "Unpause");   // shared by every game, in sounds/arcade
     paused = false;
     resetFrameTimer();
 }
@@ -953,6 +967,8 @@ void arcadeShowTitle(FPPArcadeGame *game) {
     }
     model->setState(PixelOverlayState(PixelOverlayState::PixelState::Enabled));
     model->setRunningEffect(new GameTitleEffect(model, game->getName(), game->twoPlayersOption()), 20);
+    ArcadeSound::stopAll(ArcadeSound::folderFor(game->getName()));
+    ArcadeSound::play(ArcadeSound::folderFor(game->getName()), "GameSelected");
 }
 
 static bool titleShowing(FPPArcadeGame *game) {

@@ -6,15 +6,19 @@ all: libfpp-arcade.$(SHLIB_EXT)
 debug: all
 
 CFLAGS+=-I.
-OBJECTS_fpp_arcade_so += src/FPPArcade.o src/FPPArcadeGame.o src/FPPTetris.o src/FPPPong.o src/FPPSnake.o src/FPPBreakout.o src/FPPSimpleGames.o src/FPPFrogger.o src/FPPMazeChase.o src/FPPBarrelClimb.o src/FPPStarDefenders.o src/FPPAsteroidOrbit.o src/FPPStickBridge.o src/FPPSkyJump.o src/FPPReindeerRun.o src/FPPRoadRace.o src/FPPSnowballFight.o
+OBJECTS_fpp_arcade_so += src/FPPArcade.o src/FPPArcadeGame.o src/FPPTetris.o src/FPPPong.o src/FPPSnake.o src/FPPBreakout.o src/FPPSimpleGames.o src/FPPFrogger.o src/FPPMazeChase.o src/FPPBarrelClimb.o src/FPPStarDefenders.o src/FPPAsteroidOrbit.o src/FPPStickBridge.o src/FPPSkyJump.o src/FPPReindeerRun.o src/FPPRoadRace.o src/FPPSnowballFight.o src/ArcadeSound.o
 LIBS_fpp_arcade_so += -L$(SRCDIR) -lfpp -ljsoncpp -ldrogon -ltrantor
 CXXFLAGS_src/FPPArcade.o += -I$(SRCDIR)
 CXXFLAGS_src/FPPArcadeGame.o += -I$(SRCDIR)
+CXXFLAGS_src/ArcadeSound.o += -I$(SRCDIR)
 
 # SDL is only used for game-controller input on macOS, where there is no
 # /dev/input/jsN. Linux/Pi use the raw Linux joystick API and don't link SDL.
 ifeq '$(ARCH)' 'OSX'
 LIBS_fpp_arcade_so += -lSDL2
+else
+# Sound effects go straight to ALSA (src/ArcadeSound.h); there is no sound on macOS.
+LIBS_fpp_arcade_so += -lasound
 endif
 
 
