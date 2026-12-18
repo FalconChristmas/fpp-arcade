@@ -48,6 +48,10 @@ whose name on the FPP Arcade Joysticks page ends in 2) is the second player's an
 does. With No there is one player, and every button plays that player.
 </p>
 <p>
+The <b>Sound</b> section turns the games' sound effects on and sets their volume and where they play: FPP's own audio
+output, or a sound card of their own.
+</p>
+<p>
 On every game, Select steps to the model's next game and Start pauses the game being played, with a menu to resume,
 restart or exit it.
 </p>
