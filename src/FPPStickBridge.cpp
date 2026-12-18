@@ -31,6 +31,7 @@ using ArcadeCanvas::RGB;
 
 namespace {
 
+constexpr int GROW_NOTES = 20;       // Grow1..Grow20, one a semitone higher for each LED of stick
 constexpr float JOIN_TIME = 2.5f;    // the other control (or controller) can still join this long after the start (or until the first drop)
 constexpr float DROP_TIME = 0.3f;    // the stick swinging down
 constexpr float WALK_SPEED = 16.0f;  // LEDs a second
@@ -148,6 +149,10 @@ public:
             }
         } else {
             overT += dt;
+            if (overT > 1.0f && overT - dt <= 1.0f) {
+                sfxStop("stickbridge");
+                sfx("stickbridge", "GameOver");   // with the GAME OVER box
+            }
             if (overT > 5.0f) {
                 return finish();
             }
@@ -241,12 +246,15 @@ private:
         const int lw = (W - 1) / 2;
         setupLane(0, 0, lw);
         setupLane(1, W - lw, lw);
+        sfx("stickbridge", "Join");
     }
 
     void onPress(int ctl) {
         if (owner < 0) {
             owner = ctl;
             startClock = clock;
+            sfxStop("stickbridge");   // the title's GameSelected
+            sfx("stickbridge", "Start");
             if (firstStarts) {
                 return;   // the press that started the game isn't a stick
             }
@@ -348,6 +356,7 @@ private:
                 l.fullT = 0;
                 l.angle = 0;
                 l.len = 1;
+                sfx("stickbridge", "Grow1", 0.3f);
             }
             break;
         }
@@ -358,6 +367,7 @@ private:
                 l.phase = Phase::Drop;
                 l.phaseT = 0;
                 ++l.drops;
+                sfx("stickbridge", "Drop");
                 break;
             }
             l.growT += dt;
@@ -365,6 +375,7 @@ private:
             const int want = std::min(top, 1 + (int)(l.growT * growSpeed(l)));
             if (want > l.len) {
                 l.len = want;
+                sfx("stickbridge", "Grow" + std::to_string(std::min(GROW_NOTES, l.len)), 0.3f);
             }
             if (l.len >= top) {
                 l.fullT += dt;
@@ -384,7 +395,11 @@ private:
             if (l.phaseT < WALK_PAUSE) {
                 break;
             }
+            const float before = l.elfX;
             l.elfX = std::min((float)l.target, l.elfX + WALK_SPEED * dt);
+            if ((int)std::floor(l.elfX / 2) != (int)std::floor(before / 2)) {
+                sfx("stickbridge", "Step", 0.25f);   // every other LED
+            }
             if (l.elfX >= l.target) {
                 if (l.made) {
                     arrive(l);
@@ -400,6 +415,7 @@ private:
                 l.phase = Phase::Fall;
                 l.phaseT = 0;
                 l.elfVy = 0;
+                sfx("stickbridge", "Fall");
             }
             break;
         case Phase::Fall: {
@@ -431,10 +447,12 @@ private:
         l.made = end >= n.x && end <= n.x + n.w - 1;
         l.tooShort = end < n.x;
         if (l.made) {
+            sfx("stickbridge", "Land");
             if (end == bow(n)) {
                 ++l.score;
                 l.perfectT = 1.0f;
                 sparkle(l, end + 0.5f, topY + 0.5f);
+                sfx("stickbridge", "Perfect");
             }
         }
         l.target = l.made ? n.x + n.w - 1 : end;
@@ -451,6 +469,7 @@ private:
         ++l.score;
         ++l.crossed;
         ++l.level;
+        sfx("stickbridge", "Cross");
         l.camFrom = l.cam;
         l.camTo = (float)(edge(l) - l.edgeX);
         l.slideT = 0;

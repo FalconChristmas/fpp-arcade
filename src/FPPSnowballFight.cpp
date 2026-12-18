@@ -42,6 +42,7 @@ using ArcadeCanvas::RGB;
 
 namespace {
 
+const char *const SFX = "snowballfight";   // its folder of sounds
 constexpr int FRAME_MS = 25;
 constexpr int MAX_TEAM = 3;               // elves a team, at most
 constexpr float SIM_DT = 1.0f / 240.0f;   // the flight's fixed step: a quarter LED at most
@@ -301,7 +302,7 @@ private:
         float angle = 45, power = 0.5f;
         int facing = 1;
         int phase = 0;
-        float t = 0;
+        float t = 0, aimSoundAt = 0;   // aimSoundAt: the angle its aim last ticked at
     };
 
     float rnd() { return std::uniform_real_distribution<float>(0.0f, 1.0f)(rng); }
@@ -353,6 +354,8 @@ private:
         makeSky();
         state = State::Intro;
         stateT = 0;
+        sfxStop(SFX);   // the title's jingle
+        sfx(SFX, "Start");
     }
 
     // Rolling hills over the water: two waves of different lengths, and in
@@ -474,15 +477,22 @@ private:
         }
         turnLeft = turnTime;
         turnStart = clock;
+        ticked = (int)turnTime;
         power = 0;
         charging = false;
         aimHoldT = 0;
         walkAcc = 0;
+        steps = 0;
+        aimSoundAt = elves[act].angle;
         if (!tm.human) {
             planCpu();
         }
         state = State::Aim;
         stateT = 0;
+        sfx(SFX, "Turn", 0.8f);
+        if (std::abs(windTarget) >= 3) {
+            sfx(SFX, "Wind", 0.35f + 0.08f * std::abs(windTarget));
+        }
     }
 
     // The turn's wind, as it acts on a snowball: the same from the start of
@@ -632,7 +642,7 @@ private:
             const int tapUp = (press & UP) ? 1 : ((press & DOWN) ? -1 : 0);
             if (tapUp) {
                 aimHoldT = 0;
-                turnAim(e, (float)tapUp);
+                turnAim(e, (float)tapUp, true);
             } else if (up) {
                 aimHoldT += dt;
                 if (aimHoldT > AIM_REPEAT_S) {
@@ -664,6 +674,7 @@ private:
             if (cpu.phase == 0 && (twoPlayers == 2 ? press != 0 : (twoPlayers && (press & A_BTN)))) {
                 tm.human = true;
                 tm.hinted = false;
+                sfx(SFX, "Join");
                 turnLeft = turnTime;
                 turnStart = clock;
                 return;
@@ -673,11 +684,19 @@ private:
                 return;
             }
         }
+        // The last five seconds tick.
+        if (tm.human && turnLeft < ticked && ticked <= 5 && ticked > 0) {
+            sfx(SFX, "Tick", 0.5f);
+        }
+        while (ticked > turnLeft && ticked > 0) {
+            --ticked;
+        }
         if (turnLeft <= 0) {
             if (charging) {
                 throwBall();   // out of time with it wound up: away it goes
                 return;
             }
+            sfx(SFX, "TimeUp");
             word = "TIME!";
             wordT = 1.0f;
             state = State::Settle;
@@ -696,6 +715,9 @@ private:
             return;   // too steep
         }
         e.x = (float)to;
+        if (++steps % 2 == 0) {
+            sfx(SFX, "Step", 0.35f);
+        }
     }
 
     // A hop the way it faces: about three LEDs up and over.
@@ -704,15 +726,24 @@ private:
         e.vx = e.facing * 6.0f;
         e.air = true;
         e.peakY = e.y;
+        sfx(SFX, "Jump", 0.7f);
     }
 
-    void turnAim(Elf &e, float by) {
+    // tap: a single press, which always ticks.
+    void turnAim(Elf &e, float by, bool tap = false) {
+        const float was = e.angle;
         e.angle = std::clamp(e.angle + by, 0.0f, 90.0f);
+        // A soft tick every few degrees, so the aim can be felt as well as seen.
+        if (e.angle != was && (tap || std::fabs(e.angle - aimSoundAt) >= 4.0f)) {
+            aimSoundAt = e.angle;
+            sfx(SFX, "Aim", 0.35f);
+        }
     }
 
     void startCharge() {
         charging = true;
         power = 0;
+        sfx(SFX, "Charge", 0.5f);
     }
 
     void throwBall() {
@@ -728,6 +759,8 @@ private:
         e.lastFacing = e.facing;
         ++team[curTeam].throws;
         team[curTeam].hinted = true;
+        sfxStop(SFX);   // the charge's rising note
+        sfx(SFX, "Throw");
         state = State::Flight;
         stateT = 0;
     }
@@ -800,13 +833,16 @@ private:
         state = State::Settle;
         stateT = 0;
         if (l.who == -2) {
+            sfx(SFX, "Miss");
             return;
         }
         if (l.who == -3) {
+            sfx(SFX, "Splash", 0.6f);
             burst(l.x, waterTop, WATER_TOP, 8, 30.0f);
             return;
         }
         crater(l.x, l.y, craterR);
+        bool hit = false;   // whether it hurt anyone: for its sound
         for (int i = 0; i < (int)elves.size(); ++i) {
             Elf &e = elves[i];
             if (!alive(e) || (i == ball.owner && l.t < SAFE_S)) {
@@ -820,6 +856,7 @@ private:
             const int dmg = l.who == i ? 2 : (d <= SPLASH ? 1 : 0);
             if (dmg > 0) {
                 hurt(e, dmg);
+                hit = true;
             }
             // Knocked away from the blast, harder the nearer it was.
             const float side = (cx(e) + 0.5f) - l.x;
@@ -832,6 +869,7 @@ private:
                 e.peakY = e.y;
             }
         }
+        sfx(SFX, hit ? "Hit" : "Splat");
     }
 
     void hurt(Elf &e, int dmg) {
@@ -840,6 +878,7 @@ private:
         burst(cx(e) + 0.5f, std::round(e.y) - 2, HAT[e.team], 14, 9.0f);
         burst(cx(e) + 0.5f, std::round(e.y) - 2, WHITE, 10, 9.0f);
         if (e.health <= 0) {
+            sfx(SFX, "KO");
             LogInfo(VB_PLUGIN, "Snowball Fight: a %s elf is knocked out\n", NAME[e.team]);
         }
     }
@@ -924,9 +963,13 @@ private:
                     continue;
                 }
                 if (state == State::Intro) {
+                    sfx(SFX, "Land", 0.4f);
                     burst(cx(e) + 0.5f, under - 0.5f, {0.8f, 0.88f, 1.0f}, 6, 30.0f);
                 } else if (alive(e) && e.y - e.peakY >= HURT_FALL) {
+                    sfx(SFX, "Ouch");
                     hurt(e, 1);
+                } else if (e.y - e.peakY > 1.5f) {
+                    sfx(SFX, "Land", 0.6f);
                 }
             }
             if (e.y > H + 1) {
@@ -940,6 +983,7 @@ private:
         e.drowned = true;
         e.health = 0;
         e.air = false;
+        sfx(SFX, "Splash");
         burst(cx(e) + 0.5f, waterTop, WATER_TOP, 12, 25.0f);
         burst(cx(e) + 0.5f, waterTop, WHITE, 6, 25.0f);
         if (was) {
@@ -953,7 +997,9 @@ private:
         winner = win;
         state = State::Over;
         stateT = 0;
+        sfxStop(SFX);
         const Team &w = team[win], &l = team[1 - win];
+        sfx(SFX, w.human ? "Win" : "GameOver");
         LogInfo(VB_PLUGIN, "Snowball Fight: %s wins with %d standing, after %d throws to %d\n",
                 NAME[win], standing(win), w.throws, l.throws);
     }
@@ -1051,6 +1097,7 @@ private:
         cpu.facing = bestF;
         cpu.angle = std::clamp(bestA + gauss() * 4.0f * wobble, 5.0f, 85.0f);
         cpu.power = std::clamp(bestP + gauss() * 0.06f * wobble * narrow, 0.05f, 1.0f);
+        cpu.aimSoundAt = me.angle;
     }
 
     void cpuStep(float dt) {
@@ -1066,6 +1113,10 @@ private:
         case 1: {   // swinging the aim round to where it wants it
             const float d = cpu.angle - e.angle;
             e.angle += std::clamp(d, -70.0f * dt, 70.0f * dt);
+            if (std::fabs(e.angle - cpu.aimSoundAt) >= 4.0f) {
+                cpu.aimSoundAt = e.angle;
+                sfx(SFX, "Aim", 0.25f);
+            }
             if (std::fabs(d) < 0.01f) {
                 cpu.phase = 2;
                 cpu.t = 0;
@@ -1373,7 +1424,8 @@ private:
     int windTarget = 0;   // this turn's wind, -windMax .. windMax
     float wind = 0;       // the wind as the arrow shows it, easing to windTarget
 
-    float turnLeft = 20, turnStart = 0, power = 0, aimHoldT = 0, walkAcc = 0;
+    float turnLeft = 20, turnStart = 0, power = 0, aimHoldT = 0, aimSoundAt = 0, walkAcc = 0;
+    int ticked = 20, steps = 0;   // for sounds: the last second ticked, and steps walked this turn
     bool charging = false;
     Cpu cpu;
     float padAt = 0, anyPressAt = 0;

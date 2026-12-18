@@ -208,6 +208,7 @@ private:
         int bonus = 0;      // points for overtaking, presents and smashes
         int band = 0;
         float countT = 0, goT = 0, crashT = 0, ghostT = 0, boostT = 0, flashT = 0, outT = 0;
+        float bumpT = 0;   // no second thump off the kerb until this runs out
         float scroll = 0;   // columns the road has moved, for the markings and the scenery
         std::vector<Vehicle> traffic;
         std::vector<Pickup> pickups;
@@ -322,7 +323,16 @@ private:
         if (r.out || r.crashT > 0 || move == 0) {
             return;
         }
-        r.lane = std::clamp(r.lane + move, 0, r.lanes - 1);
+        const int to = std::clamp(r.lane + move, 0, r.lanes - 1);
+        if (to == r.lane) {
+            if (r.bumpT <= 0) {   // against the kerb
+                r.bumpT = 0.25f;
+                sound("Bump", 0.4f);
+            }
+            return;
+        }
+        r.lane = to;
+        sound("Lane", 0.3f);
     }
 
     void join(int i) {
@@ -351,8 +361,13 @@ private:
         r.y = (float)laneY(r, r.lane);
         if (!first && o.countT > 0) {
             r.countT = o.countT;   // joined during the other's countdown: off together
+            sound("Join");
         } else {
             r.countT = COUNTDOWN;
+            if (first) {
+                sfxStop("roadrace");   // the title jingle
+            }
+            sound("Start");
         }
     }
 
@@ -406,6 +421,7 @@ private:
     // ---------------------------------------------------------------- stepping
     void step(float dt) {
         stepSparks(dt);
+        engine(dt);
         for (int i = 0; i < 2; ++i) {
             stepRoad(roads[i], dt);
         }
@@ -415,6 +431,7 @@ private:
             if (anyone && allOut) {
                 over = true;
                 overT = 0;
+                sfxStop("roadrace");
             }
             return;
         }
@@ -432,6 +449,7 @@ private:
         }
         r.goT = std::max(0.0f, r.goT - dt);
         r.flashT = std::max(0.0f, r.flashT - dt);
+        r.bumpT = std::max(0.0f, r.bumpT - dt);
         r.ghostT = std::max(0.0f, r.ghostT - dt);
         r.boostT = std::max(0.0f, r.boostT - dt);
         const float c = cruise(r), k = cols();
@@ -469,6 +487,10 @@ private:
             if (r.crashT <= 0 && r.lives <= 0) {
                 r.out = true;
                 r.outT = 0;
+                const Road &o = &r == &roads[0] ? roads[1] : roads[0];
+                if (o.joined && !o.out) {
+                    sound("Out");   // the other car drives on
+                }
             }
         }
         if (r.out) {
@@ -487,6 +509,7 @@ private:
         if (band > r.band) {
             r.band = band;
             r.flashT = 0.6f;
+            sound("Faster", 0.5f);
         }
 
         // Sliding across to the lane.
@@ -642,6 +665,7 @@ private:
         r.nextOncoming = r.dist + std::max(35.0f, 140.0f - 80.0f * t) * (0.7f + 0.6f * rnd(r));
         const Kind kind = rnd(r) < 0.75f ? Kind::Car : Kind::Van;
         r.traffic.push_back({kind, 0, x0, -1, TRAFFIC[(int)(rnd(r) * 7) % 7], false});
+        sound("Horn", 0.45f);
     }
 
     // Presents fallen on the road, and every fifth one a turbo star instead.
@@ -676,6 +700,14 @@ private:
             if (v.dir > 0 && !v.passed && v.x + len <= px) {
                 v.passed = true;
                 r.bonus += 10;
+                // Two overtaken at once (or one on each road) whoosh once.
+                if (clock - passSfxAt > 0.15f) {
+                    passSfxAt = clock;
+                    sound("Pass", 0.3f);
+                }
+            } else if (v.dir < 0 && !v.passed && v.x + len <= px) {
+                v.passed = true;   // an oncoming one going by: only for its whoosh
+                sound("Pass", 0.35f);
             }
             const float ox = std::min((float)(px + L), v.x + len) - std::max((float)px, v.x);
             const float oy = std::min(r.y + r.carH, vy + r.carH) - std::max(r.y, vy);
@@ -690,6 +722,7 @@ private:
                     // Turbo: it's knocked out of the way.
                     burst(hx, hy, {1, 1, 1}, 6);
                     r.bonus += 25;
+                    sound("Smash");
                 } else {
                     burst(hx, hy, {1.0f, 0.6f, 0.1f}, 14);
                     crash(r);
@@ -708,9 +741,11 @@ private:
             if (ox > 0.3f && oy > 0.3f && r.crashT <= 0) {
                 if (p.boost) {
                     r.boostT = BOOST_T;
+                    sound("Boost");
                     burst(p.x + 1, py + 1, {0.3f, 1.0f, 1.0f}, 14);
                 } else {
                     r.bonus += 50;
+                    sound("Pickup");
                     burst(p.x + 1, py + 1, GOLD, 12);
                 }
                 r.pickups.erase(r.pickups.begin() + i);
@@ -725,6 +760,7 @@ private:
         r.crashT = CRASH_T;
         r.ghostT = CRASH_T + GHOST_T;
         r.boostT = 0;
+        sound("Crash");
     }
 
     // The end: with two, who won.
@@ -732,6 +768,32 @@ private:
         const bool duo = roads[0].joined && roads[1].joined;
         const int s0 = roads[0].score(), s1 = roads[1].score();
         winner = !duo ? 0 : (s0 == s1 ? 0 : (s0 > s1 ? 1 : 2));
+        sound("GameOver");
+    }
+
+    // ---------------------------------------------------------------- sounds
+    void sound(const char *n, float gain = 1.0f) { sfx("roadrace", n, gain); }
+
+    // A soft engine hum, a short clip again and again, pitched by the speed
+    // of the fastest car on the wall.
+    void engine(float dt) {
+        engineT -= dt;
+        if (engineT > 0 || over) {
+            return;
+        }
+        float v = 0;
+        for (const auto &r : roads) {
+            if (r.joined && !r.out) {
+                v = std::max(v, r.speed);
+            }
+        }
+        if (v < 2.0f) {
+            return;
+        }
+        engineT = 0.3f;
+        const int note = std::clamp((int)((v - 6.0f) / 8.0f), 0, 5);
+        static const char *ENGINE[6] = {"Engine1", "Engine2", "Engine3", "Engine4", "Engine5", "Engine6"};
+        sound(ENGINE[note], 0.25f);
     }
 
     // ---------------------------------------------------------------- sparks
@@ -1250,7 +1312,7 @@ private:
     Road roads[2];   // the D-pad's or first controller's (red) and A/B's or the second's (blue)
     bool two = false;
     bool over = false, decided = false;
-    float overT = 0, clock = 0;
+    float overT = 0, clock = 0, engineT = 0, passSfxAt = -1;
     int winner = 0;   // with two: 0 a tie, 1 red, 2 blue
     std::vector<Spark> sparks;
 

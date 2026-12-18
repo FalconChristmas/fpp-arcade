@@ -49,6 +49,9 @@ public:
         addFood();
         addFood();
         addFood();
+        // Cuts off the title jingle still playing.
+        sfxStop("snake");
+        sfx("snake", "StartGame");
     }
     ~SnakeEffect() {
     }
@@ -183,6 +186,7 @@ public:
                 // Every tenth bite gets a fanfare, the only progress marker a
                 // game without levels has.
                 ++eaten;
+                sfx("snake", eaten % 10 == 0 ? "Milestone" : "Eat");
             }
         }
         if (dead1 || dead2) {
@@ -214,6 +218,7 @@ public:
                 direction2 = moved2 = sp.dir;
                 queued2 = -1;
                 duel = true;
+                sfx("snake", "StartGame");
                 return;
             }
         }
@@ -248,6 +253,8 @@ public:
         CopyToModel();
         if (!GameOn) {
             moveAccumulatorMs = 0.0;
+            sfxStop("snake");
+            sfx("snake", "GameOver");
             char buf[25];
             snprintf(buf, sizeof(buf), "%u", (uint32_t)snake.size());
             // A duel says who won, and both lengths.
@@ -313,6 +320,7 @@ public:
                 } else {
                     queued = (direction + turn) % 4;
                 }
+                sfx("snake", "Turn", 0.5f);
             } else if (!duel) {
                 joinBlue();
             } else {
@@ -324,6 +332,7 @@ public:
                 } else {
                     queued2 = (direction2 + turn) % 4;
                 }
+                sfx("snake", "Turn", 0.5f);
             }
             return;
         }
@@ -352,9 +361,11 @@ public:
             } else if (direction2 == moved2) {
                 if (want != moved2 && want != (moved2 + 2) % 4) {
                     direction2 = want;
+                    sfx("snake", "Turn", 0.5f);
                 }
             } else if (want != direction2 && want != (direction2 + 2) % 4) {
                 queued2 = want;
+                sfx("snake", "Turn", 0.5f);
             }
             return;
         }
@@ -373,6 +384,7 @@ public:
         }
         if (GameOn && turned) {
             // Quiet: turns are frequent, and the bites should stand out.
+            sfx("snake", "Turn", 0.5f);
         }
     }
     

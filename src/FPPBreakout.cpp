@@ -1,6 +1,7 @@
 #include <fpp-pch.h>
 
 #include "FPPBreakout.h"
+#include "ArcadeSound.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -688,7 +689,9 @@ public:
         spawnBallOnPaddle(/*stuck=*/true);
 
         showingLevelIntro = true;
-        restartPauseMs = 0.0;
+        // Each level opens with its jingle, the last one with its own.
+        stopSounds();
+        playLevelStartSound();
         levelIntroTimerMs = 1500.0;
         levelIntroText = bossOn() ? "FINAL BOSS" : "LEVEL " + std::to_string(currentLevel + 1);
         GameOn = true;
@@ -943,6 +946,8 @@ public:
 
         GameOn = false;
         showingLevelIntro = false;
+        stopSounds();
+        sound("WonGame");
         int scl = fitTextScale({"YOU", "WIN"}, std::max(1, (int)paddle.height));
         CopyToModel(0.2f, false);
         outputString("YOU", centeredTextX("YOU", scl),
@@ -957,6 +962,11 @@ public:
     int levelCount() const { return (int)LEVEL_LAYOUTS.size() + (bossHits > 0 ? 1 : 0); }
     bool bossOn() const { return bossHits > 0 && currentLevel == (int)LEVEL_LAYOUTS.size(); }
     float bossDamage() const { return bossHits > 0 ? 1.0f - (float)bossHp / bossHits : 0.0f; }
+    // A sound if there's a file for it, else another (an older name, or one
+    // Breakout has).
+    void soundOr(const char *name, const char *fallback) {
+        sound(ArcadeSound::lengthMs("breakout", name) > 0 ? name : fallback);
+    }
     void setupBoss() {
         bossScale = std::max(1, (int)paddle.height);
         bossX = std::floor(fieldX + (fieldW - SNOWMAN_W * bossScale) / 2.0f);
@@ -1021,10 +1031,13 @@ public:
         --bossHp;
         bossFlashMs = 250.0;
         if (bossHp > 0) {
+            soundOr("HitEnemy", "HitNoBreak");   // the enemy-hit sound, once called HitNoBreak
             return;
         }
         // Beaten: he melts away, and the game is won. The ball goes in
         // updateBoss() - this runs while the balls are being moved.
+        stopSounds();
+        soundOr("BossDefeated", "BreakRegularBrick");
         bossMeltMs = BOSS_MELT_MS;
     }
 
@@ -1037,6 +1050,7 @@ public:
         const float vy = BOSS_SNOWBALL_SPEED * bossScale * (1.0f + 0.4f * bossDamage());
         const float t = std::max(0.3f, (paddle.y - hy) / vy);
         snowballs.push_back({hx, hy, (tx - hx) / t, vy});
+        soundOr("BossThrow", "FireLaser");
         bossThrowMs = 2800.0 - 1400.0 * bossDamage();
     }
 
@@ -1315,6 +1329,18 @@ public:
         }
     }
 
+    // Sounds are played by name from the Breakout sound folder; see
+    // ArcadeSound.h. A name with no file there is simply silent.
+    void sound(const char *name) { sfx("breakout", name); }
+    void stopSounds() { sfxStop("breakout"); }
+    void playLevelStartSound() {
+        restartPauseMs = 0.0;
+        const char *name = currentLevel + 1 >= levelCount() ? "LastLevel" : "StartLevel";
+        sound(name);
+        // The ball doesn't launch by itself until the jingle is over.
+        launchHoldMs = ArcadeSound::lengthMs("breakout", name);
+    }
+
     // Each level speeds the ball (and the paddle) up 10%, up to Top Speed.
     float levelFactor() const { return std::min(1.0f + 0.1f * currentLevel, topSpeed); }
     float levelSpeed() const { return configuredBallSpeed * levelFactor(); }
@@ -1336,9 +1362,15 @@ public:
         setAllBallSpeeds();
     }
 
-    // A brick that took a hit and held (silver, gold) flashes.
+    // A brick that took a hit and held (silver, gold) flashes, and rings; a
+    // silver brick breaking sounds like any other brick breaking.
+    // (HitMetalBrick was called BreakMetalicBrick; a player with the old
+    // file still hears it.)
     void brickStruck(Block &b, bool destroyed) {
-        if (!destroyed) {
+        if (destroyed) {
+            sound("BreakRegularBrick");
+        } else {
+            soundOr("HitMetalBrick", "BreakMetalicBrick");
             b.shineMs = 150.0;
         }
     }
@@ -1358,6 +1390,12 @@ public:
         }
         laserActive = false;
         laserTimerMs = 0.0;
+        switch (type) {
+            case PowerUp::Type::Expand:    sound("GrowPaddle"); break;
+            case PowerUp::Type::ExtraLife: sound("ExtraLife"); break;
+            case PowerUp::Type::Break:     sound("Shrill"); break;    // the power ball
+            default:                       sound("Coin"); break;
+        }
         switch (type) {
             case PowerUp::Type::Expand:
                 paddle.width = std::min<float>(fieldW * 0.8f,
@@ -1469,6 +1507,9 @@ public:
     }
 
     void releaseStuckBalls(bool keepEffect = false) {
+        if (anyBallStuck()) {
+            sound("BounceFromPaddle");   // leaving the paddle sounds like hitting it
+        }
         for (auto &ball : balls) {
             if (!ball.stuck) continue;
             // release immediately if minStuckMs < 0 (default behavior)
@@ -1511,6 +1552,7 @@ public:
 
     void fireLasers() {
         if (!laserActive) return;
+        sound("FireLaser");
         // Two beams, one from each end of the paddle, as in Arkanoid. Slow
         // enough to see: at 4 LEDs a frame they reached the bricks in two
         // frames and were gone before anyone noticed them.
@@ -1625,6 +1667,7 @@ public:
             bounceRandomMsAccumulator -= 5000.0;
         }
 
+        launchHoldMs = std::max(0.0, launchHoldMs - elapsedMs);
         if (showingLevelIntro) {
             levelIntroTimerMs -= elapsedMs;
             CopyToModel(0.2f, false);
@@ -1653,7 +1696,8 @@ public:
         if (restartPauseMs > 0.0) {
             restartPauseMs -= elapsedMs;
             if (restartPauseMs <= 0.0) {
-                restartPauseMs = 0.0;
+                // The level's start jingle again for the new ball.
+                playLevelStartSound();
             }
         }
 
@@ -1667,6 +1711,7 @@ public:
             int portalTop = std::max(0, model->getHeight() - 1 - 2);
             const int paddleRightLed = (int)(paddle.x + paddle.width - 1);
             if (paddleRightLed >= portalX && (paddle.y + paddle.height) >= portalTop) {
+                sound("LevelPortal");
                 portalTouched = true;
                 portalTouchedTimerMs = portalTouchDurationMs;
                 portalTouchStartX = paddle.x;
@@ -1724,13 +1769,14 @@ public:
         }
 
         // Auto-release any ball that has been stuck to the paddle for >= 3000 ms,
-        // but not during the moment's wait after a lost life. A button
-        // launches it any time.
+        // but not during the moment's wait after a lost life, nor while the
+        // level's start jingle is still going. A button launches it any time.
         for (auto &ball : balls) {
             if (!ball.stuck) continue;
             ball.stuckTimerMs += elapsedMs;
-            if (ball.stuckTimerMs >= 3000.0 && restartPauseMs <= 0.0) {
+            if (ball.stuckTimerMs >= 3000.0 && launchHoldMs <= 0.0 && restartPauseMs <= 0.0) {
                 // Release this ball now (same logic as releaseStuckBalls)
+                sound("BounceFromPaddle");
                 ball.stuck = false;
                 ball.directionX = launchDirX(ball);
                 float dirY = ball.directionY;
@@ -1758,6 +1804,7 @@ public:
 
         for (auto &ball : balls) {
             if (ball.bottom() >= paddle.y && ball.left() <= (paddle.x + paddle.width) && ball.right() >= paddle.x && ball.directionY > 0) {
+                sound(stickyActive ? "StickToPaddle" : "BounceFromPaddle");
                 if (!stickyActive) {
                     // Use ball CENTER relative to paddle center so left/right bias is reduced
                     float ballCenter = ball.x + ball.width / 2.0f;
@@ -1800,6 +1847,7 @@ public:
         if (balls.empty() && !portalTouched && bossMeltMs <= 0.0) {
             if (lives > 0) {
                 --lives;
+                sound("LoseLife");
                 LogInfo(VB_PLUGIN, "[Breakout] Life lost. Lives remaining=%d (level %d)\n", lives, currentLevel + 1);
 
                 // The paddle's powers end; a capsule still falling keeps
@@ -1826,7 +1874,8 @@ public:
                 enforcePaddleBounds();
 
                 // A moment before the new ball can launch itself or the
-                // snowman throws.
+                // snowman throws; the level's start jingle follows it, once
+                // LoseLife has finished.
                 restartPauseMs = 1000.0;
 
                 // Re-center paddle, respawn a stuck ball
@@ -1840,6 +1889,8 @@ public:
                 return 300; // or 250 if you prefer snappier
             } else {
                 GameOn = false;
+                stopSounds();
+                sound("LoseGame");
                 LogInfo(VB_PLUGIN, "[Breakout] GAME OVER on level %d\n", currentLevel + 1);
                 int scl = fitTextScale({"GAME", "OVER"}, std::max(1, (int)paddle.height));
                 CopyToModel(0.2f, false);
@@ -1964,6 +2015,7 @@ public:
     bool showingLevelIntro = false;
     double levelIntroTimerMs = 0.0;
     double restartPauseMs = 0.0;   // a moment's wait after a life is lost
+    double launchHoldMs = 0.0;     // the start jingle still playing: no auto-launch yet
     float topSpeed = 1.3f;
     float paddleSpeed = 1.4f;
     int capsuleChance = 20;

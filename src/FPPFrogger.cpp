@@ -133,6 +133,7 @@ public:
             if (lives < 8) {   // spare frogs: nine in all
                 ++lives;
                 lifeBlinkT = LIFE_BLINK_SECS;
+                sfx("frogger", "ExtraLife");
             }
         }
 
@@ -165,16 +166,16 @@ public:
                 // Riding up to the edge is fine; only a log that carries the
                 // frog past it (off the screen) costs a life.
                 if (frog.gx < 0 || frog.gx + frog.gw > gridCols) {
-                    loseLife();   // carried off the end of the row
+                    loseLife("Splash");   // carried off the end of the row
                 }
             } else {
-                loseLife();
+                loseLife("Splash");
             }
         }
 
         // Road: car collision
         if (isRoadRow(frog.gy) && hitByCar(frog)) {
-            loseLife();
+            loseLife("Squash");
         }
 
         // Home row: must land on a free slot
@@ -191,9 +192,12 @@ public:
                     level++;
                     score += 100;
                     initLevel();
+                    sfx("frogger", "LevelClear");
+                } else {
+                    sfx("frogger", "Home");
                 }
             } else {
-                loseLife(); // missed the slot -> water
+                loseLife("Splash"); // missed the slot -> water
             }
         }
 
@@ -232,10 +236,12 @@ public:
 
         // A speeds everything on the road and river up a step, B slows it
         // back down - never below the level's own speed.
-        // At either end of the range the press does nothing.
+        // At either end of the range the press does nothing, and sounds it.
         if (faster || slower) {
+            const float was = speedBoost;
             speedBoost = faster ? std::min(MAX_BOOST, speedBoost + BOOST_STEP)
                                 : std::max(1.0f, speedBoost - BOOST_STEP);
+            sfx("frogger", speedBoost == was ? "Bump" : (faster ? "SpeedUp" : "SpeedDown"));
             return;
         }
 
@@ -340,6 +346,8 @@ private:
             return;
         }
         initLevel();
+        sfxStop("frogger");   // cuts off the title's GameSelected, or the last game's sounds
+        sfx("frogger", "Start");
     }
 
     void initLevel() {
@@ -360,7 +368,8 @@ private:
         frog.gy = std::clamp(startRow,      0, gridRows - 1);
     }
 
-    void loseLife() {
+    // sound: "Splash" in the water, "Squash" under a car.
+    void loseLife(const char *sound) {
         // Already over: a second hazard in the same frame mustn't end the game
         // twice.
         if (!gameOn) return;
@@ -369,8 +378,11 @@ private:
         LogInfo(VB_PLUGIN, "[Frogger] Life lost. Lives left=%d", lives);
         if (lives < 0) {
             gameOn = false;
+            sfxStop("frogger");
+            sfx("frogger", "GameOver");
             return;
         }
+        sfx("frogger", sound);
         score = std::max(0, score - 25);
         resetFrog();
         invulnTimerMs = 800.0; // ms
@@ -563,9 +575,11 @@ private:
     }
 
     void moveFrog(int dx, int dy) {
+        const int oldX = frog.gx, oldY = frog.gy;
         frog.gx = std::clamp(frog.gx + dx, 0, gridCols - 1);
         frog.gy = std::clamp(frog.gy + dy, homeRow, startRow);   // never below the start
         if (dy < 0) score += 1; // reward forward hops
+        sfx("frogger", (frog.gx == oldX && frog.gy == oldY) ? "Bump" : "Hop");
     }
 
     // homes
