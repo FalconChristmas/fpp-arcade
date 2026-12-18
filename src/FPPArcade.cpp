@@ -31,6 +31,7 @@ extern "C" {
 #include <mutex>
 
 #include "FPPArcade.h"
+#include "ArcadeSound.h"
 
 #include "commands/Commands.h"
 #include "fpphttp.h"
@@ -242,9 +243,15 @@ public:
         }
         games.clear();
 
+        // Sound settings live beside the games, so saving the page applies
+        // them too; with no file, or none in it, sound is off.
+        Json::Value sound;
         if (FileExists(FPP_DIR_CONFIG("/plugin.fpp-arcade.json"))) {
             Json::Value root;
-            if (LoadJsonFromFile(FPP_DIR_CONFIG("/plugin.fpp-arcade.json"), root)
+            if (LoadJsonFromFile(FPP_DIR_CONFIG("/plugin.fpp-arcade.json"), root) && root.isObject()) {
+                sound = root["sound"];
+            }
+            if (root.isObject()
                 && root.isMember("games")) {
                 for (int x = 0; x < root["games"].size(); x++) {
                     if (!root["games"][x]["enabled"].asBool()) {
@@ -265,6 +272,7 @@ public:
                 }
             }
         }
+        ArcadeSound::configure(sound);
     }
 
     // Give back everything outside this library that points into it. Nothing
@@ -272,6 +280,7 @@ public:
     virtual std::function<bool()> shutdown() override {
         FileMonitor::INSTANCE.RemoveFile(name, FPP_DIR_CONFIG("/plugin.fpp-arcade.json"));
         FileMonitor::INSTANCE.RemoveFile(name, FPP_DIR_CONFIG("/joysticks.json"));
+        ArcadeSound::shutdown();   // its mixer thread runs code in this library
 #ifdef USE_SDL_CONTROLLERS
         // Stop pumping SDL, then take back the event filter. SDL keeps
         // controller_event_filter - a function pointer into this .so - in a

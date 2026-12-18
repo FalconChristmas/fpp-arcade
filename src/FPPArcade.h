@@ -201,6 +201,10 @@ public:
 
     void outputString(const std::string &s, int x, int y, int r = 255, int g = 255, int b = 255, int scl = -1);
     void outputLetter(int x, int y, char letter, int r = 255, int g = 255, int b = 255, int scl = -1);
+    // Sound effects, by name from sounds/<game>/<name>.wav (see ArcadeSound.h).
+    // A name with no file is silent, so call it for every event worth hearing.
+    void sfx(const std::string &game, const std::string &name, float gain = 1.0f);
+    void sfxStop(const std::string &game);
     void outputPixel(int x, int y, int r, int g, int b, int scl = -1);
     // A line under `length` letters drawn at x, y.
     void drawUnderline(int x, int y, int length, int r = 255, int g = 255, int b = 255, int scl = -1);
