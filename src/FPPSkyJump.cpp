@@ -173,6 +173,10 @@ public:
         } else {
             presses.store(0);
             overT += real;
+            if (overT > 1.0f && overT - real <= 1.0f) {
+                sfxStop("skyjump");
+                sfx("skyjump", "GameOver");   // with the GAME OVER box
+            }
             for (int i = 0; i < lanes(); ++i) {
                 stepVisuals(pl[i], dt);
             }
@@ -219,8 +223,8 @@ private:
         std::mt19937 course;   // lays out the course: a race's two get the same one
         float x = 0, y = 1, vx = 0, vy = 0;
         bool launched = false, out = false;
-        int lives = 1, coins = 0, smashed = 0, band = 0;
-        float maxH = 0, starT = 0, dazedT = 0, safeT = 0, flameT = 0, outT = 0;
+        int lives = 1, coins = 0, smashed = 0, chain = 0, band = 0;
+        float maxH = 0, starT = 0, dazedT = 0, safeT = 0, flameT = 0, chainT = 0, outT = 0;
         float cam = 0, camV = 0;   // the height at the bottom row, and how fast it's going up
         float lifeX = 0, lifeY = 0;
         int lifeKind = COIN;
@@ -266,6 +270,7 @@ private:
         playT = 0;
         presses.store(0);
         layOut((uint32_t)rng());
+        sfxStop("skyjump");   // cuts off the title's GameSelected
     }
 
     // One lane across the whole wall, or two equal ones with a two-LED gap
@@ -298,8 +303,8 @@ private:
         p.vx = p.vy = 0;
         p.launched = p.out = false;
         p.lives = startLives;
-        p.coins = p.smashed = p.band = 0;
-        p.maxH = p.starT = p.dazedT = p.safeT = p.flameT = p.outT = 0;
+        p.coins = p.smashed = p.chain = p.band = 0;
+        p.maxH = p.starT = p.dazedT = p.safeT = p.flameT = p.chainT = p.outT = 0;
         p.cam = p.camV = 0;
         p.lifeX = p.x;
         p.lifeY = 3;
@@ -356,6 +361,9 @@ private:
         layOut((uint32_t)rng());
         phase = Phase::Countdown;
         phaseT = 0;
+        lastCount = -1;
+        sfxStop("skyjump");
+        sfx("skyjump", "Join");
     }
 
     void launch(Player &p) {
@@ -363,6 +371,7 @@ private:
         p.vy = LAUNCH_V;
         p.flameT = 0.8f;
         burst(p, p.x, 0.5f, {1, 1, 1}, 10, 6.0f);   // a puff of snow
+        sfx("skyjump", "Launch");
     }
 
     // Steering for lane i: its own set of held buttons in a race. Alone, on
@@ -387,6 +396,12 @@ private:
             phase = Phase::Play;
             playT = 0;
         } else if (phase == Phase::Countdown) {
+            // A beep with each of the 3, 2, 1.
+            const int n = (int)(phaseT / COUNT_STEP);
+            if (n != lastCount && n < 3) {
+                lastCount = n;
+                sfx("skyjump", "Count");
+            }
             if (phaseT >= 3 * COUNT_STEP) {
                 launch(pl[0]);
                 launch(pl[1]);
@@ -419,9 +434,11 @@ private:
         if (!p.launched) {
             return;   // on the snow
         }
+        const bool starred = p.starT > 0;
         p.starT = std::max(0.0f, p.starT - dt);
         p.dazedT = std::max(0.0f, p.dazedT - dt);
         p.safeT = std::max(0.0f, p.safeT - dt);
+        p.chainT = std::max(0.0f, p.chainT - dt);
         p.vy = std::max(-MAX_FALL, p.vy - GRAVITY * dt);
         const float y0 = p.y;
         p.y += p.vy * dt;
@@ -429,6 +446,9 @@ private:
             // Back on the snow before the climb got going: it bounces off again.
             p.y = 1;
             launch(p);
+        }
+        if (starred && p.starT <= 0) {
+            sfx("skyjump", "StarOut", 0.6f);   // the star has run out
         }
         p.maxH = std::max(p.maxH, p.y - 1);
         moveThings(p, dt);
@@ -441,6 +461,7 @@ private:
             p.word = CHEERS[std::min(p.band, 4)];
             ++p.band;
             p.wordT = 1.6f;
+            sfx("skyjump", "Higher", 0.8f);
         }
         if (p.y < p.cam - 2) {
             fall(p);
@@ -473,11 +494,13 @@ private:
             p.safeT = RESCUE_SAFE;
             p.dazedT = 0;
             burst(p, p.x, p.cam, {1, 0.8f, 0.3f}, 12, 7.0f);
+            sfx("skyjump", "Rescue");
             return;
         }
         p.lives = 0;
         p.out = true;
         p.outT = 0;
+        sfx("skyjump", "Fall");
     }
 
     // Everyone has fallen: GAME OVER (or who won) goes up a second later.
@@ -702,20 +725,27 @@ private:
     // What touching it does; true if it's used up.
     bool touch(Player &p, Thing &t, float dx) {
         switch (t.kind) {
-        case COIN:
+        case COIN: {
             ++p.coins;
             p.vy = std::max(p.vy, COIN_V);
+            // Coins in quick succession climb a scale.
+            p.chain = p.chainT > 0 ? std::min(8, p.chain + 1) : 1;
+            p.chainT = 0.7f;
+            sfx("skyjump", "Coin" + std::to_string(p.chain), 0.35f);
             burst(p, t.x, t.y, GOLD, 3, 3.0f);
             return true;
+        }
         case BLAST:
             p.vy = std::max(p.vy, BLAST_V);
             p.flameT = 0.8f;
+            sfx("skyjump", "Blast");
             burst(p, t.x, t.y, BLAST_COL, 10, 6.0f);
             return true;
         case STAR:
             p.starT = STAR_TIME;
             p.vy = std::max(p.vy, BLAST_V);
             p.flameT = 0.8f;
+            sfx("skyjump", "Star");
             for (int k = 0; k < 4; ++k) burst(p, t.x, t.y + 1, hue(k * 0.25f), 4, 6.0f);
             return true;
         default:
@@ -725,6 +755,7 @@ private:
         if (p.starT > 0) {
             ++p.smashed;
             p.vy = std::max(p.vy, COIN_V);
+            sfx("skyjump", "Smash");
             burst(p, t.x, t.y + 0.5f, enemyColour(t.kind), 12, 7.0f);
             return true;
         }
@@ -737,6 +768,7 @@ private:
         p.vx = dx > 0 ? -10.0f : 10.0f;
         p.dazedT = DAZED_TIME;
         t.hitT = 0.4f;
+        sfx("skyjump", "Hit");
         burst(p, p.x, p.y + 0.5f, {1, 1, 1}, 5, 4.0f);
         return false;
     }
@@ -1129,6 +1161,7 @@ private:
 
     Phase phase = Phase::Ground;
     float phaseT = 0, playT = 0;
+    int lastCount = -1;       // the countdown number last beeped
     bool split = false;
     int owner = -1;           // alone on one controller: the control that plays (0 D-pad, 1 A/B), -1 not yet known
     Player pl[2];

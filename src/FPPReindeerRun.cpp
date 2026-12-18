@@ -278,6 +278,10 @@ public:
         } else {
             overT += dt;
             stepSparks(dt);
+            if (overT > 1.0f && overT - dt <= 1.0f) {
+                sfxStop("reindeerrun");   // the crash has had its second
+                sfx("reindeerrun", "GameOver");
+            }
             if (overT > 5.0f) {
                 return finish();
             }
@@ -321,6 +325,7 @@ private:
         int variant;
         const char *const *rows = nullptr;   // the shape, for those that have one
         bool taken[2] = {false, false};      // candy, by each runner
+        bool hooted = false;                 // an owl's call when it comes on
     };
     struct Spark {
         float x, y, vx, vy, age, life;
@@ -370,6 +375,7 @@ private:
         flashT = 0;
         held.store(0);
         presses.store(0);
+        sfxStop("reindeerrun");   // the title's jingle
     }
 
     bool anyJoined() const { return runners[0].joined || runners[1].joined; }
@@ -473,6 +479,7 @@ private:
         r.joined = r.alive = true;
         r.fromX = worldX;
         r.safeT = first ? 0.0f : JOIN_SAFE;
+        sfx("reindeerrun", "Start");
         layout();
         if (first) {
             timeScale = targetScale();
@@ -543,6 +550,7 @@ private:
         if (band() > lastBand) {
             lastBand = band();
             flashT = 0.8f;
+            sfx("reindeerrun", "Faster");
         }
 
         // In steps of at most half an LED, so nothing is jumped through.
@@ -571,6 +579,13 @@ private:
             r.deadT += realDt;
         }
 
+        // Owls call as they come on.
+        for (auto &t : things) {
+            if (t.kind == Kind::Owl && !t.hooted && t.wx - worldX < W) {
+                t.hooted = true;
+                sfx("reindeerrun", "Owl", 0.6f);
+            }
+        }
         while (nextWX < worldX + W + 8) {
             spawn();
         }
@@ -592,6 +607,7 @@ private:
         r.ducking = false;
         r.vy = feel().v0;
         r.buffer = 0;
+        sfx("reindeerrun", "Jump", 0.8f);
     }
 
     void move(Runner &r, const Feel &f, float dt, bool jumpHeld, bool duckHeld) {
@@ -612,13 +628,18 @@ private:
                 r.h = 0;
                 r.vy = 0;
                 r.air = false;
+                sfx("reindeerrun", "Land", 0.35f);
                 if (r.buffer > 0) {
                     jump(r);
                     return;
                 }
             }
         }
+        const bool was = r.ducking;
         r.ducking = !r.air && duckHeld;
+        if (r.ducking && !was) {
+            sfx("reindeerrun", "Duck", 0.5f);
+        }
     }
 
     // ---------------------------------------------------------------- the course
@@ -683,7 +704,7 @@ private:
             if (t.kind == Kind::Ice || t.kind == Kind::Creek) {
                 // Feet down on it, past its first and last LED.
                 if (fh == 0 && runX + FOOT_R >= sx + 1 && runX + FOOT_L <= sx + t.w - 2) {
-                    crash(p);
+                    crash(p, t.kind);
                     return;
                 }
                 continue;
@@ -692,7 +713,7 @@ private:
             const int cells = r.ducking ? (int)(sizeof(DUCK_MASK) / sizeof(Cell)) : (int)(sizeof(STAND_MASK) / sizeof(Cell));
             for (int i = 0; i < cells; ++i) {
                 if (solidAt(t, runX + mask[i].x - sx, fh + mask[i].y, air)) {
-                    crash(p);
+                    crash(p, t.kind);
                     return;
                 }
             }
@@ -724,6 +745,7 @@ private:
             if (touch) {
                 t.taken[p] = true;
                 ++r.candy;
+                sfx("reindeerrun", "Candy", 0.5f);
                 const Lane L = laneFor(p);
                 burst(sx + 1.0f, (float)L.row(a + 1), {1.0f, 0.1f, 0.1f}, 5);
                 burst(sx + 1.0f, (float)L.row(a + 1), {1, 1, 1}, 5);
@@ -731,7 +753,8 @@ private:
         }
     }
 
-    void crash(int p) {
+    // what: the kind of thing it ran into (a creek splashes).
+    void crash(int p, Kind what) {
         Runner &r = runners[p];
         r.alive = false;
         r.final = r.score(worldX);
@@ -740,6 +763,7 @@ private:
         const Lane L = laneFor(p);
         burst(runX + 4.0f, (float)L.row(feetRow(r) + 1), {1, 1, 1}, 12);
         burst(runX + 4.0f, (float)L.row(feetRow(r) + 2), {1.0f, 0.85f, 0.2f}, 6);
+        sfx("reindeerrun", what == Kind::Creek ? "Splash" : "Crash");
         if (runners[0].alive || runners[1].alive) {
             return;
         }

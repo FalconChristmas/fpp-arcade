@@ -38,6 +38,9 @@ public:
         
         ballPosX = cols / 2;
         ballPosY = rows / 2;
+        // Cuts off the title jingle still playing.
+        sfxStop("pong");
+        sfx("pong", "StartGame");
     }
     ~PongEffect() {
     }
@@ -135,6 +138,8 @@ public:
             }
             outputString("GAME", centerTextX("GAME"), y0);
             outputString("OVER", centerTextX("OVER"), y0 + 6);
+            sfxStop("pong");
+            sfx("pong", "GameOver");
             model->flushOverlayBuffer();
             return 2000;
         }
@@ -184,6 +189,7 @@ public:
              // (t is 0.5 if hit at top, 0 at center, -0.5 at bottom)
              float t = ((ballPosY - racketP1Pos) / racketSize) - 0.5f;
              if (ballDirX < 0) {
+                 sfx("pong", "Paddle");
              }
              ballDirX = std::fabs(ballDirX);
              ballDirY = t;
@@ -198,6 +204,7 @@ public:
              // (t is 0.5 if hit at top, 0 at center, -0.5 at bottom)
              float t = ((ballPosY - racketP2Pos) / racketSize) - 0.5f;
              if (ballDirX > 0) {
+                 sfx("pong", "Paddle");
              }
              ballDirX = -std::fabs(ballDirX);
              ballDirY = t;
@@ -207,6 +214,7 @@ public:
          if (ballPosX < 1) {
              //left wall
              ++p2Score;
+             sfx("pong", "Point");
              ballPosX = cols / 2;
              ballPosY = rows / 2;
              ballDirX = std::fabs(ballDirX);
@@ -219,6 +227,7 @@ public:
          if (ballPosX >= cols - 1) {
              //right wall
              ++p1Score;
+             sfx("pong", "Point");
              ballPosX = cols / 2;
              ballPosY = rows / 2;
              ballDirX = -std::fabs(ballDirX);
@@ -230,6 +239,7 @@ public:
          if (ballPosY >= rows - 1) {
              //hit bottom
              if (ballDirY > 0) {
+                 sfx("pong", "Wall");
              }
              ballDirY = -std::fabs(ballDirY);
              ballPosY = rows-2;
@@ -237,6 +247,7 @@ public:
          if (ballPosY < 1) {
              //hit top
              if (ballDirY < 0) {
+                 sfx("pong", "Wall");
              }
              ballDirY = std::fabs(ballDirY);
              ballPosY = 1;

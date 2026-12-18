@@ -89,6 +89,10 @@ public:
             stepGame(dt);
         } else {
             overT += dt;
+            if (overT > 1.0f && overT - dt <= 1.0f) {
+                sfxStop(folder());
+                sound("GameOver");   // with the GAME OVER box
+            }
             stepOver(dt);
             if (overT > 5.0f) {
                 return finish();
@@ -127,6 +131,14 @@ protected:
         overTitle[1] = line2;
     }
     float rnd() { return std::uniform_real_distribution<float>(0.0f, 1.0f)(rng); }
+    // sounds/<game>/<n>.wav, the folder being the effect's name in lower case.
+    std::string folder() const {
+        std::string f = name();
+        for (auto &ch : f) ch = (char)std::tolower((unsigned char)ch);
+        return f;
+    }
+    void sound(const char *n, float gain = 1.0f) { sfx(folder(), n, gain); }
+
     std::mt19937 rng;
     ArcadeCanvas::Canvas canvas;
     int W = 0, H = 0;
@@ -259,6 +271,8 @@ private:
         levelWinner = -1;
         phase = Phase::Intro;
         phaseT = 0;
+        sfxStop("stacker");
+        sound("LevelStart");
     }
 
     void newRow(Tower &t) {
@@ -339,6 +353,7 @@ private:
         const RGB col = layerColour(layer);
         if (hi < lo) {
             t.chunks.push_back({(float)x0, (float)x1, (float)rowY(layer), 0, col});
+            sound("Miss");
             missed(i);
             return;
         }
@@ -346,9 +361,21 @@ private:
         if (x0 < lo) t.chunks.push_back({(float)x0, (float)lo - 1, (float)rowY(layer), 0, col});
         if (x1 > hi) t.chunks.push_back({(float)hi + 1, (float)x1, (float)rowY(layer), 0, col});
         t.score += 10 * level;
+        // Each row is the next note up the C major scale: from C4 for a tower
+        // that fits, or from lower down so a taller one still ends on the top
+        // C, its first rows going round the bottom octave if it's taller still.
+        int note = std::min(DROP_FROM, DROP_NOTES - goal) + layer;
+        while (note < 0) {
+            note += 7;
+        }
+        note = std::min(note, DROP_NOTES - 1);
+        sound(("Drop" + std::to_string(note + 1)).c_str());
         if (!t.stack.empty() && lo == x0 && hi == x1) {
             t.score += 10 * level;
             t.perfectT = 0.6f;
+            sound("Perfect");
+        } else if (x0 < lo || x1 > hi) {
+            sound("Chop", 0.8f);
         }
         t.stack.push_back({lo, hi});
         t.width = hi - lo + 1;
@@ -392,6 +419,8 @@ private:
     void wonLevel(int i) {
         phase = Phase::Clear;
         phaseT = 0;
+        sfxStop("stacker");
+        sound("LevelClear");
         if (race) {
             levelWinner = i;
             ++towers[i].wins;
@@ -543,6 +572,7 @@ private:
     }
 
     Phase phase = Phase::Intro;
+    static constexpr int DROP_NOTES = 29, DROP_FROM = 7;   // Drop1..Drop29, C3 to C7; Drop8 is C4
     int layerH = 2, goal = 11, level = 1;
     float phaseT = 0;
     bool race = false;
@@ -646,8 +676,12 @@ private:
                     p.passedBy[who] = true;
                 }
             }
+            sound("Start");
         } else if (!b.alive) {
             return;   // crashed: out until the next game
+        } else if (clock - flapSoundT > 0.08f) {   // mashing shouldn't stack up flaps
+            flapSoundT = clock;
+            sound("Flap", 0.7f);
         }
         b.vy = -11.0f;
         b.flapT = 0.15f;
@@ -666,6 +700,7 @@ private:
         b.alive = false;
         b.deadT = 0;
         lastOut = &b == &birds[0] ? 0 : 1;
+        sound("Crash");
         // A puff of feathers where it hit.
         for (int k = 0; k < 9; ++k) {
             const float a = rnd() * 6.2832f, v = 4.0f + rnd() * 9.0f;
@@ -717,6 +752,7 @@ private:
                 if (b.alive && !p.passedBy[i] && p.x + 1 < b.x) {
                     p.passedBy[i] = true;
                     ++b.score;
+                    sound("Score");
                 }
             }
             if (!p.passed && p.x + 1 < birds[0].x) {
@@ -922,7 +958,7 @@ private:
     Bird birds[2];
     int lastOut = 0;  // the bird that crashed last
     int passed = 0;   // pipes gone by, for how fast and tight they get
-    float nextPipe = 0;
+    float nextPipe = 0, flapSoundT = -1;
     std::vector<Pipe> pipes;
 };
 
@@ -961,7 +997,11 @@ public:
 
 private:
     enum class Phase { Wait, Show, Input };
-
+    // Simon's four notes, one per triangle: up, right, down, left.
+    void tone(int r) {
+        static const char *TONES[4] = {"Up", "Right", "Down", "Left"};
+        sound(TONES[r]);
+    }
 
     void reset() override {
         seq.clear();
@@ -969,6 +1009,7 @@ private:
         phaseT = 0;
         lit = -1;
         litT = 0;
+        cheer = false;
         addStep();
     }
 
@@ -998,11 +1039,14 @@ private:
         phaseT = 0;
         if (r != seq[pos]) {
             wrong = seq[pos];
+            sound("Wrong");
             gameOver((int)seq.size() - 1);
             return;
         }
+        tone(r);
         if (++pos >= (int)seq.size()) {
             addStep();
+            cheer = true;
         }
     }
 
@@ -1015,10 +1059,15 @@ private:
         switch (phase) {
         case Phase::Wait:
             // After the last note of the round has rung, not over it.
+            if (cheer && phaseT > 0.3f) {
+                cheer = false;
+                sound("RoundClear");
+            }
             if (phaseT > 0.9f) {
                 phase = Phase::Show;
                 phaseT = 0;
                 pos = 0;
+                shown = -1;
             }
             break;
         case Phase::Show: {
@@ -1032,12 +1081,17 @@ private:
                 lit = -1;
             } else {
                 lit = (phaseT - k * slot) < onTime() ? seq[k] : -1;
+                if (k != shown) {
+                    shown = k;
+                    tone(seq[k]);   // each step's note, once as it lights
+                }
             }
             break;
         }
         case Phase::Input:
             if (phaseT > 6.0f) {
                 wrong = seq[pos];
+                sound("Wrong");
                 gameOver((int)seq.size() - 1);   // too slow
             }
             break;
@@ -1066,7 +1120,8 @@ private:
     std::vector<int> region, seq;
     Phase phase = Phase::Wait;
     float phaseT = 0, litT = 0;
-    int lit = -1, pos = 0, wrong = -1;
+    int lit = -1, pos = 0, wrong = -1, shown = -1;
+    bool cheer = false;   // a round was just completed
 };
 
 const std::string &FPPLightMemory::getName() {
