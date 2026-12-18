@@ -116,11 +116,22 @@ Saving applies straight away, without restarting FPP, and stops any game being p
 // The player's sound cards, by ALSA's own name for each (which stays the same
 // when the card numbers change), so a player with onboard sound and a USB
 // card can say which. /proc/asound/cards: " 1 [Device         ]: USB-Audio - USB Audio Device".
+// Only a card that can play is listed (not a webcam's microphone), with its
+// first playback device: /proc/asound/card1/pcm0p.
 if (is_readable('/proc/asound/cards')) {
     foreach (file('/proc/asound/cards') as $line) {
-        if (preg_match('/^\s*\d+\s+\[(\S+)\s*\]:\s*(.*?)\s*$/', $line, $m) && stripos($m[2], 'Dummy') === false) {
-            $what = preg_replace('/^.*? - /', '', $m[2]);
-            echo '            <option value="plughw:CARD=' . htmlspecialchars($m[1]) . ',DEV=0">' . htmlspecialchars($what) . "</option>\n";
+        if (preg_match('/^\s*(\d+)\s+\[(\S+)\s*\]:\s*(.*?)\s*$/', $line, $m) && stripos($m[3], 'Dummy') === false) {
+            $devs = array();
+            foreach (glob('/proc/asound/card' . $m[1] . '/pcm*p') ?: array() as $pcm) {
+                if (preg_match('/pcm(\d+)p$/', $pcm, $d)) {
+                    $devs[] = intval($d[1]);
+                }
+            }
+            if (empty($devs)) {
+                continue;
+            }
+            $what = preg_replace('/^.*? - /', '', $m[3]);
+            echo '            <option value="plughw:CARD=' . htmlspecialchars($m[2]) . ',DEV=' . min($devs) . '">' . htmlspecialchars($what) . "</option>\n";
         }
     }
 }

@@ -1696,8 +1696,13 @@ public:
         if (restartPauseMs > 0.0) {
             restartPauseMs -= elapsedMs;
             if (restartPauseMs <= 0.0) {
-                // The level's start jingle again for the new ball.
-                playLevelStartSound();
+                // The level's start jingle again for the new ball, unless
+                // the player has launched it already.
+                if (anyBallStuck()) {
+                    playLevelStartSound();
+                } else {
+                    restartPauseMs = 0.0;
+                }
             }
         }
 

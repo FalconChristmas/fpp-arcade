@@ -107,12 +107,14 @@ void FPPArcadeGameEffect::useGameScale(int gameW, int gameH, int s) {
     }
 }
 
+// A game's sounds belong to its model, so the same game on another model
+// keeps its own when this one pauses or stops.
 void FPPArcadeGameEffect::sfx(const std::string &game, const std::string &name, float gain) {
-    ArcadeSound::play(game, name, gain);
+    ArcadeSound::play(model->getName(), game, name, gain);
 }
 
 void FPPArcadeGameEffect::sfxStop(const std::string &game) {
-    ArcadeSound::stopAll(game);
+    ArcadeSound::stopAll(model->getName(), game);
 }
 
 void FPPArcadeGameEffect::textBox(const std::vector<std::string> &lines, int r, int g, int b) {
@@ -195,7 +197,7 @@ public:
 };
 
 void FPPArcadeGame::stop() {
-    ArcadeSound::stopAll(ArcadeSound::folderFor(getName()));
+    ArcadeSound::stopAll(modelName);   // the game's, and the pause menu's
     PixelOverlayModel *m = PixelOverlayManager::INSTANCE.getModel(modelName);
     if (m != nullptr) {
         m->setRunningEffect(new ClearRunningEffect(m), 10);
@@ -967,8 +969,13 @@ void arcadeShowTitle(FPPArcadeGame *game) {
     }
     model->setState(PixelOverlayState(PixelOverlayState::PixelState::Enabled));
     model->setRunningEffect(new GameTitleEffect(model, game->getName(), game->twoPlayersOption()), 20);
-    ArcadeSound::stopAll(ArcadeSound::folderFor(game->getName()));
-    ArcadeSound::play(ArcadeSound::folderFor(game->getName()), "GameSelected");
+    // Read the game's sounds now, while its title shows, so none is read
+    // from disk while it is being played.
+    const std::string folder = ArcadeSound::folderFor(game->getName());
+    ArcadeSound::preload(folder);
+    ArcadeSound::preload("arcade");
+    ArcadeSound::stopAll(game->getModelName());
+    ArcadeSound::play(game->getModelName(), folder, "GameSelected");
 }
 
 static bool titleShowing(FPPArcadeGame *game) {
