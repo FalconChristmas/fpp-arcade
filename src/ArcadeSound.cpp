@@ -23,6 +23,15 @@
 #include <alsa/asoundlib.h>
 #endif
 
+// PipeWire when the build has it (the Makefile asks pkg-config); without it
+// the games play through ALSA only.
+#if !defined(PLATFORM_OSX) && __has_include(<pipewire/pipewire.h>)
+#include <pipewire/pipewire.h>
+#include <spa/param/audio/format-utils.h>
+#define HAS_PIPEWIRE 1
+#endif
+#include <functional>
+
 #include "log.h"
 #include "settings.h"
 
@@ -176,6 +185,139 @@ bool readBool(const Json::Value &v) {
          : v.isString() && (v.asString() == "true" || v.asString() == "1");
 }
 
+#ifdef HAS_PIPEWIRE
+// One PipeWire playback stream, open while there are games to hear. Every
+// clip is mixed into it (the mix callback) rather than given a stream of its
+// own: a new stream takes hundreds of milliseconds on a slow player before
+// its first sample is heard (the node appears, WirePlumber links it, the
+// sink wakes), far too late for a bounce. One held open pays that once.
+// PipeWire converts it to the graph's rate and mixes it with FPP's media.
+class PwOut {
+public:
+    using Mix = std::function<void(float *, int)>;
+    ~PwOut() { close(); }
+
+    // target: a sink's node name, or empty for PipeWire's default.
+    bool open(const std::string &target, Mix fn) {
+        static std::once_flag once;
+        std::call_once(once, []() {
+            // fppd's environment has these already; set them for any that hasn't.
+            setenv("PIPEWIRE_RUNTIME_DIR", "/run/pipewire-fpp", 0);
+            setenv("XDG_RUNTIME_DIR", "/run/pipewire-fpp", 0);
+            pw_init(nullptr, nullptr);
+        });
+        mixFn = std::move(fn);
+        broken = false;
+        loop = pw_thread_loop_new("fpp-arcade-sfx", nullptr);
+        if (!loop || pw_thread_loop_start(loop) < 0) {
+            close();
+            return false;
+        }
+        struct pw_properties *props = pw_properties_new(
+            PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Playback", PW_KEY_MEDIA_ROLE, "Game",
+            PW_KEY_APP_NAME, "FPP Arcade", PW_KEY_NODE_NAME, "fpp_arcade", PW_KEY_NODE_DESCRIPTION,
+            "FPP Arcade sound effects", nullptr);
+        if (!target.empty()) {
+            pw_properties_set(props, PW_KEY_TARGET_OBJECT, target.c_str());
+        }
+        static const struct pw_stream_events events = []() {
+            struct pw_stream_events e = {};
+            e.version = PW_VERSION_STREAM_EVENTS;
+            e.state_changed = [](void *data, enum pw_stream_state, enum pw_stream_state state, const char *error) {
+                // An error, or PipeWire went away (FPP restarts it when its
+                // audio settings change): outLoop() opens it again.
+                if (state == PW_STREAM_STATE_ERROR || state == PW_STREAM_STATE_UNCONNECTED) {
+                    auto *self = (PwOut *)data;
+                    if (!self->closing) {
+                        LogWarn(VB_PLUGIN, "Arcade sound: the PipeWire stream %s%s%s\n",
+                                state == PW_STREAM_STATE_ERROR ? "failed" : "was disconnected", error ? ": " : "",
+                                error ? error : "");
+                    }
+                    self->broken = true;
+                }
+            };
+            e.process = [](void *data) { ((PwOut *)data)->process(); };
+            return e;
+        }();
+        pw_thread_loop_lock(loop);
+        // pw_stream_new_simple() owns props, whether or not it makes the stream.
+        stream = pw_stream_new_simple(pw_thread_loop_get_loop(loop), "fpp_arcade", props, &events, this);
+        bool ok = stream != nullptr;
+        if (ok) {
+            uint8_t pod[1024];
+            struct spa_pod_builder b = SPA_POD_BUILDER_INIT(pod, sizeof(pod));
+            struct spa_audio_info_raw info = {};
+            info.format = SPA_AUDIO_FORMAT_F32;
+            info.channels = 2;
+            info.rate = RATE;
+            info.position[0] = SPA_AUDIO_CHANNEL_FL;
+            info.position[1] = SPA_AUDIO_CHANNEL_FR;
+            const struct spa_pod *params[1] = {spa_format_audio_raw_build(&b, SPA_PARAM_EnumFormat, &info)};
+            // Not PW_STREAM_FLAG_RT_PROCESS: process() takes the engine's
+            // lock to mix, so it runs on this loop's thread, not the graph's.
+            ok = pw_stream_connect(stream, PW_DIRECTION_OUTPUT, PW_ID_ANY,
+                                   (enum pw_stream_flags)(PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS),
+                                   params, 1) == 0;
+        }
+        pw_thread_loop_unlock(loop);
+        if (!ok) {
+            close();
+        }
+        return ok;
+    }
+
+    void close() {
+        if (!loop) {
+            return;
+        }
+        closing = true;
+        pw_thread_loop_lock(loop);
+        if (stream) {
+            pw_stream_destroy(stream);
+            stream = nullptr;
+        }
+        pw_thread_loop_unlock(loop);
+        pw_thread_loop_stop(loop);
+        pw_thread_loop_destroy(loop);
+        loop = nullptr;
+        closing = false;
+        broken = false;
+    }
+
+    bool isOpen() const { return loop != nullptr; }
+    bool failed() const { return broken; }
+
+private:
+    void process() {
+        struct pw_buffer *b = pw_stream_dequeue_buffer(stream);
+        if (!b) {
+            return;
+        }
+        struct spa_data &d = b->buffer->datas[0];
+        if (d.data) {
+            constexpr uint32_t stride = sizeof(float) * 2;
+            uint32_t frames = d.maxsize / stride;
+#if PW_CHECK_VERSION(0, 3, 49)
+            if (b->requested) {
+                frames = std::min<uint32_t>(frames, (uint32_t)b->requested);
+            }
+#endif
+            mixFn((float *)d.data, (int)frames);
+            d.chunk->offset = 0;
+            d.chunk->stride = stride;
+            d.chunk->size = frames * stride;
+        }
+        pw_stream_queue_buffer(stream, b);
+    }
+
+    struct pw_thread_loop *loop = nullptr;
+    struct pw_stream *stream = nullptr;
+    Mix mixFn;
+    std::atomic<bool> broken{false};
+    std::atomic<bool> closing{false};
+};
+#endif
+
 class Engine {
 public:
     ~Engine() { stop(); }
@@ -222,7 +364,7 @@ public:
         if (restart && on) {
             enabled = true;
             running = true;
-            th = std::thread([this]() { mixLoop(); });
+            th = std::thread([this]() { outLoop(); });
             loader = std::thread([this]() { loadLoop(); });
             LogInfo(VB_PLUGIN, "Arcade sound: on, device %s, volume %d%%\n", newDevice.c_str(), (int)(newVolume * 100));
         }
@@ -267,6 +409,7 @@ public:
             // caller is drawing a frame and mustn't wait on the disk.
             voices.push_back({clip, key, 0, std::clamp(gain, 0.0f, 4.0f), game, owner});
         }
+        outCv.notify_one();   // open the output, if it is closed
         if (!known) {
             {
                 std::lock_guard<std::mutex> l(loadMu);
@@ -274,6 +417,11 @@ public:
             }
             loadCv.notify_one();
         }
+    }
+
+    void hold(bool on) {
+        holds += on ? 1 : -1;
+        outCv.notify_one();
     }
 
     int lengthMs(const std::string &game, const std::string &name) {
@@ -297,6 +445,7 @@ public:
         enabled = false;
         running = false;
         loadCv.notify_all();
+        outCv.notify_all();
         if (th.joinable()) {
             th.join();
         }
@@ -381,15 +530,17 @@ private:
         }
     }
 
-    // Add the next frames of every voice into out (stereo, interleaved),
-    // at the volume, and let the voices that have finished go.
-    void mix(int16_t *out, int frames) {
-        std::vector<float> &acc = mixBuf;
+    // Add the next frames of every voice into out (stereo, interleaved
+    // float), at the volume, and let the voices that have finished go. Called
+    // by whichever thread feeds the output open now: PipeWire's, or outLoop()
+    // for an ALSA card (or to let clips run out when there is no output).
+    void mix(float *out, int frames) {
+        thread_local std::vector<float> acc;
         acc.assign(frames, 0.0f);
         float vol;
         {
             std::lock_guard<std::mutex> l(mu);
-            vol = volume;
+            vol = volume / 32768.0f;
             for (auto &v : voices) {
                 if (!v.clip) {
                     continue;   // still being read
@@ -406,43 +557,170 @@ private:
                          voices.end());
         }
         for (int i = 0; i < frames; ++i) {
-            const float s = std::clamp(acc[i] * vol, -32768.0f, 32767.0f);
-            out[2 * i] = out[2 * i + 1] = (int16_t)std::lround(s);
+            out[2 * i] = out[2 * i + 1] = std::clamp(acc[i] * vol, -1.0f, 1.0f);
         }
     }
 
-    // Mix 10 ms at a time. The sound card keeps time; while there is no card
-    // the loop sleeps to the clock, so clips still run out when they should
-    // and a card plugged in later starts with what is playing then.
-    void mixLoop() {
+    bool hasVoices() {
+        std::lock_guard<std::mutex> l(mu);
+        return !voices.empty();
+    }
+
+    // Opens the output while it is wanted and closes it when it isn't: while
+    // a game is on a model (hold()), or a clip is playing, and LINGER after.
+    // An open output keeps the sound card awake and, through PipeWire, the
+    // whole graph running, so it isn't left open with nothing to play.
+    //
+    // Through PipeWire the stream's own thread mixes (PwOut); for an ALSA
+    // card this thread does, 10 ms at a time, paced by the card. With no
+    // output (it won't open) clips are mixed to nowhere on the clock, so they
+    // still run out when they should.
+    void outLoop() {
+        std::string dev;
+        {
+            std::lock_guard<std::mutex> l(mu);
+            dev = device;
+        }
+        Target target = resolve(dev);
+        std::vector<float> block(BLOCK * 2);
 #ifndef PLATFORM_OSX
-        openCard();
-        auto nextCardTry = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        std::vector<int16_t> s16(BLOCK * 2);
 #endif
-        std::vector<int16_t> stereo(BLOCK * 2);
+        auto lastWanted = std::chrono::steady_clock::now() - LINGER;
+        auto retryAt = std::chrono::steady_clock::now();
         auto next = std::chrono::steady_clock::now();
         while (running) {
-            mix(stereo.data(), BLOCK);
-            bool paced = false;
-#ifndef PLATFORM_OSX
-            if (pcm) {
-                paced = writeBlock(stereo.data());
-            } else if (std::chrono::steady_clock::now() > nextCardTry) {
-                openCard();   // plugged in later, free again, or back after a hiccup
-                nextCardTry = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            const auto now = std::chrono::steady_clock::now();
+            const bool busy = holds > 0 || hasVoices();
+            if (busy) {
+                lastWanted = now;
+            }
+            const bool want = target.kind != Target::None && now - lastWanted < LINGER;
+            if (want && !isOpen() && now >= retryAt) {
+                target = resolve(dev);   // FPP's media output may have moved since
+                if (!openOutput(target)) {
+                    retryAt = now + RETRY;
+                }
+            } else if (!want && isOpen()) {
+                LogDebug(VB_PLUGIN, "Arcade sound: nothing to play, closing the output\n");
+                closeOutput();
+            }
+#ifdef HAS_PIPEWIRE
+            if (pw.isOpen()) {
+                if (pw.failed()) {
+                    closeOutput();
+                    retryAt = now + RETRY;
+                    continue;
+                }
+                // PipeWire's thread is mixing: look again in a while, or as
+                // soon as a game starts or a clip is played.
+                std::unique_lock<std::mutex> l(outMu);
+                outCv.wait_for(l, std::chrono::milliseconds(250));
+                continue;
             }
 #endif
-            if (!paced) {
+#ifndef PLATFORM_OSX
+            if (pcm) {
+                mix(block.data(), BLOCK);
+                for (int i = 0; i < BLOCK * 2; ++i) {
+                    s16[i] = (int16_t)std::lround(block[i] * 32767.0f);
+                }
+                if (!writeBlock(s16.data())) {
+                    retryAt = std::chrono::steady_clock::now() + RETRY;
+                }
+                next = std::chrono::steady_clock::now();
+                continue;
+            }
+#endif
+            if (busy) {
+                mix(block.data(), BLOCK);
                 next += std::chrono::milliseconds(10);
-                const auto now = std::chrono::steady_clock::now();
                 if (next < now - std::chrono::milliseconds(100)) {
                     next = now;   // fell behind (a stall): don't race to catch up
                 }
                 std::this_thread::sleep_until(next);
             } else {
+                // Nothing to do until a game starts or a clip is played.
+                std::unique_lock<std::mutex> l(outMu);
+                outCv.wait_for(l, std::chrono::seconds(1));
                 next = std::chrono::steady_clock::now();
             }
         }
+        closeOutput();
+    }
+
+    // Where the device setting sends the sound.
+    //   auto      PipeWire: the sink FPP's own media plays to (its
+    //             PipeWireSinkName setting), so the games are mixed with it
+    //             and go through the same output group. Without PipeWire:
+    //             ALSA's default device.
+    //   pw:<node> a PipeWire sink picked by its node name.
+    //   none      nowhere.
+    //   other     an ALSA device, opened directly (plughw:CARD=...,DEV=0).
+    struct Target {
+        enum Kind { None, PipeWire, Alsa } kind = None;
+        std::string name;   // a sink's node name (empty: PipeWire's default) or an ALSA device
+    };
+    static Target resolve(const std::string &dev) {
+        if (dev == "none") {
+            return {};
+        }
+        if (dev == "auto") {
+#ifdef HAS_PIPEWIRE
+            if (isPipeWireBackend()) {
+                return {Target::PipeWire, getSetting("PipeWireSinkName")};
+            }
+#endif
+            return {Target::Alsa, "default"};
+        }
+        if (dev.rfind("pw:", 0) == 0) {
+#ifdef HAS_PIPEWIRE
+            return {Target::PipeWire, dev.substr(3)};
+#else
+            LogWarn(VB_PLUGIN, "Arcade sound: %s is a PipeWire sink, and this build has no PipeWire\n", dev.c_str());
+            return {};
+#endif
+        }
+        return {Target::Alsa, dev};
+    }
+
+    bool isOpen() const {
+#ifdef HAS_PIPEWIRE
+        if (pw.isOpen()) {
+            return true;
+        }
+#endif
+#ifndef PLATFORM_OSX
+        return pcm != nullptr;
+#else
+        return false;
+#endif
+    }
+
+    bool openOutput(const Target &t) {
+        if (t.kind == Target::PipeWire) {
+#ifdef HAS_PIPEWIRE
+            const bool ok = pw.open(t.name, [this](float *out, int frames) { mix(out, frames); });
+            if (ok || !saidWhy) {
+                LogInfo(VB_PLUGIN, "Arcade sound: %s through PipeWire, to %s\n", ok ? "playing" : "can't play",
+                        t.name.empty() ? "its default sink" : t.name.c_str());
+            }
+            saidWhy = !ok;
+            return ok;
+#endif
+        } else if (t.kind == Target::Alsa) {
+#ifndef PLATFORM_OSX
+            openCard(t.name);
+            return pcm != nullptr;
+#endif
+        }
+        return false;
+    }
+
+    void closeOutput() {
+#ifdef HAS_PIPEWIRE
+        pw.close();
+#endif
 #ifndef PLATFORM_OSX
         closeCard();
 #endif
@@ -450,9 +728,9 @@ private:
 
 #ifndef PLATFORM_OSX
     // Write one block, all of it. The card is non-blocking and waited on a
-    // tenth of a second at a time, so stop() is never held up by a card (or
-    // a PipeWire server) that has stopped taking samples; after two seconds
-    // of that it is closed and opened again later.
+    // tenth of a second at a time, so stop() is never held up by a card that
+    // has stopped taking samples; after two seconds of that it is closed and
+    // opened again later.
     bool writeBlock(const int16_t *stereo) {
         int done = 0, waits = 0;
         while (done < BLOCK && running) {
@@ -482,19 +760,10 @@ private:
         return true;
     }
 
-    // "auto" is ALSA's default device, which is where FPP's own audio goes:
-    // through PipeWire on FPP 10, so the games mix with any media playing,
-    // and the card FPP is set to use before that. A card named instead
-    // (plughw:...) is opened directly; while something else has it open that
-    // fails, and it is tried again every few seconds.
-    void openCard() {
-        std::string name = device;
-        if (name == "none") {
-            return;
-        }
-        if (name == "auto") {
-            name = "default";
-        }
+    // An ALSA device, for a player without PipeWire or a card picked by name.
+    // While something else has the card open the open fails, and it is tried
+    // again every few seconds while there is something to play.
+    void openCard(const std::string &name) {
         // Non-blocking throughout: the open mustn't wait for a busy card, nor
         // a write for a stalled one (see writeBlock()).
         const int err = snd_pcm_open(&pcm, name.c_str(), SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK);
@@ -530,16 +799,19 @@ private:
     }
 #endif
 
+    static constexpr std::chrono::seconds LINGER{5};
+    static constexpr std::chrono::seconds RETRY{5};
+
     std::mutex mu;   // cache, voices, volume, device, generation
     std::map<std::string, std::shared_ptr<const Clip>> cache;
     std::vector<Voice> voices;
     uint64_t generation = 0;
     std::string device = "auto";
     float volume = 0.8f;
-    std::vector<float> mixBuf;   // the mixer thread's
 
     std::atomic<bool> running{false};
     std::atomic<bool> enabled{false};
+    std::atomic<int> holds{0};
     std::thread th;
     std::thread loader;
 
@@ -547,9 +819,15 @@ private:
     std::condition_variable loadCv;
     std::deque<std::string> jobs;
 
+    std::mutex outMu;   // only for outCv: wakes outLoop() for a game or a clip
+    std::condition_variable outCv;
+
+    bool saidWhy = false;   // why the output won't open is logged once, not every try
+#ifdef HAS_PIPEWIRE
+    PwOut pw;
+#endif
 #ifndef PLATFORM_OSX
     snd_pcm_t *pcm = nullptr;
-    bool saidWhy = false;   // the reason the card won't open is logged once, not every try
 #endif
 };
 
@@ -562,6 +840,7 @@ Engine &engine() {
 
 void configure(const Json::Value &cfg) { engine().configure(cfg); }
 void preload(const std::string &game) { engine().preload(game); }
+void hold(bool playing) { engine().hold(playing); }
 void play(const std::string &owner, const std::string &game, const std::string &name, float gain) {
     engine().play(owner, game, name, gain);
 }

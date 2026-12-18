@@ -17,8 +17,12 @@ CXXFLAGS_src/ArcadeSound.o += -I$(SRCDIR)
 ifeq '$(ARCH)' 'OSX'
 LIBS_fpp_arcade_so += -lSDL2
 else
-# Sound effects go straight to ALSA (src/ArcadeSound.h); there is no sound on macOS.
+# Sound effects play through PipeWire, or ALSA where there is no PipeWire
+# (src/ArcadeSound.h); there is no sound on macOS. A build without PipeWire's
+# headers plays through ALSA only.
 LIBS_fpp_arcade_so += -lasound
+CXXFLAGS_src/ArcadeSound.o += $(shell pkg-config --cflags libpipewire-0.3 2>/dev/null)
+LIBS_fpp_arcade_so += $(shell pkg-config --libs libpipewire-0.3 2>/dev/null)
 endif
 
 

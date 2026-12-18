@@ -106,13 +106,19 @@ Saving applies straight away, without restarting FPP, and stops any game being p
 <h3>Sound</h3>
 <div id="arcadeSound" class="arcadeSound">
     <div><label><input type="checkbox" id="arcadeSoundOn"> Sound effects</label>
-        <div class="hint">Each game plays the sounds that come with the plugin through a sound card on this player. To replace
+        <div class="hint">Each game plays the sounds that come with the plugin on this player. To replace
         one, put a WAV file of the same name in <code>media/plugindata/fpp-arcade/sounds/&lt;game&gt;/</code> (the game's name
         in lower case with no spaces: <code>mazechase</code>); <code>SOUNDS.md</code> in the plugin lists the names.</div></div>
-    <div class="arcadeSoundMore"><label>Sound card
+    <div class="arcadeSoundMore"><label>Play to
         <select id="arcadeSoundDevice">
-            <option value="auto">Automatic (FPP's audio output)</option>
+            <option value="auto">Automatic (where FPP's media plays)</option>
 <?
+// With PipeWire (every FPP 10 player) the choices are its sinks, which the
+// script below asks FPP for: the games play into one like any other stream,
+// mixed with whatever else plays there. Sound cards are opened directly only
+// on a player without it.
+$arcadePipeWire = function_exists('IsPipeWireBackend') && IsPipeWireBackend();
+if (!$arcadePipeWire) {
 // The player's sound cards, by ALSA's own name for each (which stays the same
 // when the card numbers change), so a player with onboard sound and a USB
 // card can say which. /proc/asound/cards: " 1 [Device         ]: USB-Audio - USB Audio Device".
@@ -135,11 +141,17 @@ if (is_readable('/proc/asound/cards')) {
         }
     }
 }
+}
 ?>
         </select></label>
+<? if ($arcadePipeWire) { ?>
+        <div class="hint">Automatic plays into the same PipeWire sink as FPP's media, mixed with it. Or pick another sink,
+        such as an output group of its own set up on FPP's Audio page.</div></div>
+<? } else { ?>
         <div class="hint">Automatic plays where FPP's own audio plays, mixed with any media. A card picked by name is opened
         by the games directly, for a card of their own: while anything else is playing on it they are silent, and try it
         again every few seconds.</div></div>
+<? } ?>
     <div class="arcadeSoundMore"><label>Volume (%)
         <input type="number" id="arcadeSoundVolume" min="0" max="100" step="1" style="width: 80px"></label></div>
 </div>
@@ -320,6 +332,7 @@ function arcadeSetOpt(g, name, v) {
 // Sound settings are the file's "sound" object: {enabled, device, volume}.
 // Anything else saved there is kept.
 var ARCADE_SOUND_DEFAULTS = { enabled: false, device: 'auto', volume: 80 };
+var ARCADE_PIPEWIRE = <? echo $arcadePipeWire ? 'true' : 'false'; ?>;
 function arcadeSoundSettings() {
     var s = arcadeConfig.sound;
     if (!s || typeof s !== 'object' || Array.isArray(s)) s = arcadeConfig.sound = {};
@@ -333,8 +346,8 @@ function arcadeShowSound() {
     var s = arcadeSoundSettings();
     $('#arcadeSoundOn').prop('checked', s.enabled);
     if (!$('#arcadeSoundDevice option').filter(function () { return this.value === s.device; }).length) {
-        // A card that isn't plugged in just now: keep it, so saving doesn't lose it.
-        $('#arcadeSoundDevice').append($('<option>').val(s.device).text(s.device + ' (not found)'));
+        // A card or sink that isn't there just now: keep it, so saving doesn't lose it.
+        $('#arcadeSoundDevice').append($('<option class="arcadeNotFound">').val(s.device).text(s.device.replace(/^pw:/, '') + ' (not found)'));
     }
     $('#arcadeSoundDevice').val(s.device);
     $('#arcadeSoundVolume').val(s.volume);
@@ -598,6 +611,20 @@ function arcadePoll() {
     var again = function () { setTimeout(arcadePoll, 3000); };
     if (document.hidden) { again(); return; }
     arcadeRefresh().always(again);
+}
+
+// PipeWire's sinks, by node name ("pw:fpp_group_default"), for the Play to list.
+if (ARCADE_PIPEWIRE) {
+    $.ajax({ url: 'api/pipewire/audio/sinks', dataType: 'json', timeout: 10000 }).done(function (sinks) {
+        var sel = $('#arcadeSoundDevice');
+        (sinks || []).forEach(function (k) {
+            if (!k || !k.name) return;
+            var v = 'pw:' + k.name;
+            sel.find('option.arcadeNotFound').filter(function () { return this.value === v; }).remove();
+            sel.append($('<option>').val(v).text(k.name));
+        });
+        arcadeShowSound();
+    });
 }
 
 $.ajax({ url: 'api/models', dataType: 'json', timeout: 10000 }).done(function (data) {

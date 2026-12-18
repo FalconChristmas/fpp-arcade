@@ -444,9 +444,12 @@ private:
     
     std::vector<uint8_t> data;
 };
+// Every game and title on a model keeps the sound output open (see ArcadeSound::hold).
 FPPArcadeGameEffect::FPPArcadeGameEffect(PixelOverlayModel *m) : RunningEffect(m), scale(1), offsetX(0), offsetY(0) {
+    ArcadeSound::hold(true);
 }
 FPPArcadeGameEffect::~FPPArcadeGameEffect() {
+    ArcadeSound::hold(false);
 }
 void FPPArcadeGameEffect::outputPixel(int x, int y, int r, int g, int b, int scl) {
     if (scl == -1) {
