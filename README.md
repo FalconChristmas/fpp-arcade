@@ -101,6 +101,39 @@ Arcade Games page, which also has their volume and where they play (Linux only):
 - To replace one, put a 16-bit WAV file of the same name in
   `media/plugindata/fpp-arcade/sounds/<game>/` on the player and save the Arcade Games page.
 
+### Cheat codes
+
+Two codes, entered during a game (not on its pause menu), each press within 2 seconds of the
+last:
+
+- **Up Up Down Down Left Right Left Right B A Start**: the last level, or where a game that never
+  ends is at its hardest.
+- **Up Up Down Down Left Right Left Right A B Start**: the next level, as if this one were cleared.
+  Handy for trying each level in turn.
+
+The directions play as usual; the B, A and Start that finish a code are kept from the game, so
+nothing fires, drops or pauses. With two controllers set to play two players, the first
+controller enters them. To have the games ignore the codes, untick **Cheat codes** on the Arcade
+Games page.
+
+| Game | Last level | Next level |
+|------|-----------|-----------|
+| **Breakout** | The final level (the snowman, unless he's turned off), with 9 lives. | As a cleared level: the next one, with its two extra lives; after the last, the win. |
+| **Tetris** | Full drop speed (reached at 14 lines). The board stays. | The next level's speed, as if its lines were cleared. |
+| **Stacker** | The first level with the tallest tower (60 rows). | The next level, with a fresh tower. |
+| **Frogger** | Level 10, with 8 spare frogs. | The next level. |
+| **Maze Chase** | Level 10, or the level the narrow maze starts at if that's later, with 9 lives. | The next level. |
+| **Barrel Climb** | The level where the barrels are at their fastest (at least 9), with 9 lives. | The next level. |
+| **Star Defenders** | Wave 14, the fortress, with 9 lives, 5 lasers and the piercing shot. | The next wave. |
+| **Asteroid Orbit** | The sector where the rock count stops growing (at least 10), with full fuel and ammo, 9 shockwaves and 5 lives. | The next sector. |
+| **Stick Bridge** | The narrowest, farthest boxes (level 25). | Five boxes on: 5 points and 5 levels. |
+| **Sky Jump** | The hardest stretch of the climb, with 9 lives and a star. | One stretch harder. |
+| **Reindeer Run** | Top speed, with every kind of obstacle. | The next step of speed. |
+| **Road Race** | The top stretch's speed and traffic, with 9 lives. | The next stretch's. |
+| **Snowball Fight** | Nothing: there's one fight. | The team whose turn it is wins. |
+
+Pong, Snake, Flap and Light Memory have no levels and ignore both.
+
 ## Commands
 
 The plugin registers three FPP Commands:

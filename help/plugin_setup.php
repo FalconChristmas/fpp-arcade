@@ -52,6 +52,10 @@ The <b>Sound</b> section turns the games' sound effects on and sets their volume
 PipeWire sink as FPP's media, mixed with it, or another sink such as an output group of their own.
 </p>
 <p>
+<b>Cheat codes</b>: two button codes, entered during a game, jump to its last level or its next one; the plugin's
+README lists them and what each game does. Untick the box to have the games ignore them.
+</p>
+<p>
 On every game, Select steps to the model's next game and Start pauses the game being played, with a menu to resume,
 restart or exit it.
 </p>
