@@ -102,6 +102,24 @@ public:
             return FRAME_MS;
         }
         lifeBlinkT = std::max(0.0f, lifeBlinkT - dt);
+        // Taken every frame, so a code entered at game over is dropped.
+        const int taken = takeCheat();
+        const int cheat = state != State::Over ? taken : 0;
+        if (cheat == CHEAT_NEXT_LEVEL) {
+            ++level;
+            buildMaze();
+            resetActors();
+            sfx("mazechase", "LevelClear");
+        } else if (cheat == CHEAT_LAST_LEVEL) {
+            // Level 10, where both speeds and the ghosts' release gap have
+            // reached their limits (and the maze is the narrow one, unless
+            // that's turned off), with 9 lives.
+            level = std::max({level, 10, narrowLevel});
+            lives = std::max(lives, 9);
+            buildMaze();
+            resetActors();
+            sfx("mazechase", "Start");
+        }
         step(dt);
         if (state == State::Over && stateT > 5.0f) {
             model->clearOverlayBuffer();

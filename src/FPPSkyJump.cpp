@@ -167,7 +167,20 @@ public:
         const float real = (float)(consumeElapsedMs(FRAME_MS, 100.0) / 1000.0);
         const float dt = real * speed;
         clock += dt;
+        const int cheat = takeCheat();   // every frame: a code entered once it's over is dropped
         if (!over) {
+            if (cheat == CHEAT_NEXT_LEVEL) {
+                heightBonus = std::min(BAND_H * TOP_BAND, heightBonus + BAND_H);
+            } else if (cheat == CHEAT_LAST_LEVEL) {
+                // The hardest the course gets, with lives topped up and a star to start on.
+                heightBonus = BAND_H * TOP_BAND;
+                for (auto &p : pl) {
+                    if (!p.out) {
+                        p.lives = 9;
+                        p.starT = STAR_TIME;
+                    }
+                }
+            }
             onPresses(presses.exchange(0));
             step(dt);
         } else {
@@ -263,6 +276,7 @@ private:
     void newGame() {
         split = false;
         owner = -1;
+        heightBonus = 0;
         over = false;
         overT = 0;
         phase = Phase::Ground;
@@ -528,8 +542,9 @@ private:
     }
 
     // ---------------------------------------------------------------- the course
-    // How hard it is at a height: 0 at the snow, 1 from 1000 rows up.
-    float difficulty(float h) const { return std::clamp(h / (BAND_H * TOP_BAND), 0.0f, 1.0f); }
+    // How hard it is at a height: 0 at the snow, 1 from 1000 rows up (or
+    // sooner, after the cheat codes).
+    float difficulty(float h) const { return std::clamp((h + heightBonus) / (BAND_H * TOP_BAND), 0.0f, 1.0f); }
 
     void generate(Player &p, float upTo) {
         while (p.lifeY < upTo) {
@@ -541,7 +556,7 @@ private:
     // random number comes from the course in the same order whatever the
     // player has done, so a race's two courses stay the same.
     void stepCourse(Player &p) {
-        const float he = p.lifeY;
+        const float he = p.lifeY + heightBonus;
         const float d = difficulty(p.lifeY);
         const float wide = std::clamp(p.w / 60.0f, 0.5f, 1.0f);   // a half has half the extras
         // From a coin the next one is well within a hop (7 rows) and a short
@@ -810,7 +825,7 @@ private:
                 p.sleigh = false;
                 p.sleighDue = 18 + rnd() * 15;
             }
-        } else if (p.cam > 400 && (p.sleighDue -= dt) <= 0) {
+        } else if (p.cam + heightBonus > 400 && (p.sleighDue -= dt) <= 0) {
             p.sleigh = true;
             p.sleighDir = rnd() < 0.5f ? 1 : -1;
             p.sleighX = p.sleighDir > 0 ? -10.0f : p.w + 10.0f;
@@ -840,13 +855,14 @@ private:
     }
 
     void drawSky(Player &p) {
+        const float lift = heightBonus;   // the cheat codes show off where they took you
         for (int y = 0; y < H; ++y) {
             const float h = p.cam + (H - 1 - y);
             if (h < 0.5f) {
                 continue;   // the snow
             }
             float k;
-            const RGB c = skyAt(h, k);
+            const RGB c = skyAt(h + lift, k);
             if (k <= 0) {
                 continue;
             }
@@ -854,7 +870,7 @@ private:
                 plot(p, x, y, c, k);
             }
         }
-        const float he = p.cam;
+        const float he = p.cam + lift;
         // Stars come out as it gets dark, and scroll slowly, far away.
         const float starK = ArcadeCanvas::clamp01((he - 80.0f) / 400.0f);
         if (starK > 0) {
@@ -1164,6 +1180,7 @@ private:
     int lastCount = -1;       // the countdown number last beeped
     bool split = false;
     int owner = -1;           // alone on one controller: the control that plays (0 D-pad, 1 A/B), -1 not yet known
+    float heightBonus = 0;    // the cheat codes' head start on the difficulty
     Player pl[2];
 
     bool over = false;

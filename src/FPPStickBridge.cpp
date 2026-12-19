@@ -140,7 +140,11 @@ public:
             std::lock_guard<std::mutex> l(pressLock);
             todo.swap(presses);
         }
+        const int cheat = takeCheat();   // every frame: a code entered once it's over is dropped
         if (!over) {
+            if (cheat) {
+                applyCheat(cheat);
+            }
             for (int c : todo) {
                 onPress(c);
             }
@@ -315,6 +319,29 @@ private:
                 colour = (colour + 1) % 5;   // neighbours in different paper
             }
             l.boxes.push_back({p.x + p.w + gap, bw, colour});
+        }
+    }
+
+    // The cheat codes: five more points and five levels harder, or straight
+    // to the hardest boxes. Boxes not yet in play are made again to suit.
+    void applyCheat(int cheat) {
+        for (int i = 0; i < laneCount(); ++i) {
+            Lane &l = lanes[i];
+            if (l.phase == Phase::Out) {
+                continue;
+            }
+            if (cheat == CHEAT_NEXT_LEVEL) {
+                l.score += 5;
+                l.level += 5;
+            } else if (cheat == CHEAT_LAST_LEVEL) {
+                l.level = std::max(l.level, HARDEST);
+            }
+            // The next box too, unless a stick is already on its way to it.
+            const int keep = l.cur + (l.phase == Phase::Ready ? 1 : 2);
+            if ((int)l.boxes.size() > keep) {
+                l.boxes.erase(l.boxes.begin() + keep, l.boxes.end());
+            }
+            fill(l);
         }
     }
 

@@ -155,6 +155,26 @@ public:
         clock += dt;
         stateT += dt;
         lifeBlinkT = std::max(0.0f, lifeBlinkT - dt);
+        // Taken every frame, so a code entered after the game ended is dropped.
+        const int taken = takeCheat();
+        const int cheat = state != State::Over ? taken : 0;
+        if (cheat == CHEAT_NEXT_LEVEL) {
+            ++sector;
+            placeShip(W / 2.0f, top + PH / 2.0f);
+            startSector();
+        }
+        if (cheat == CHEAT_LAST_LEVEL) {
+            // The sector where the rock count stops growing
+            // (12), and at least sector 10, with full fuel and ammo, every
+            // shockwave and 5 lives (all that fit beside them on row 0).
+            sector = std::max(10, 13 - baseRocks);
+            lives = std::max(lives, 5);
+            ammo = MAX_AMMO;
+            fuel = 1.0f;
+            pulses = 9;
+            placeShip(W / 2.0f, top + PH / 2.0f);
+            startSector();
+        }
 
         step(dt);
         if (state == State::Over && stateT > 5.0f) {

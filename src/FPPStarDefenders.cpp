@@ -140,6 +140,24 @@ public:
         clock += dt;
         stateT += dt;
         lifeBlinkT = std::max(0.0f, lifeBlinkT - dt);
+        // Taken every frame, so a code entered after the game ended is dropped.
+        const int taken = takeCheat();
+        const int cheat = state != State::Over ? taken : 0;
+        if (cheat == CHEAT_NEXT_LEVEL) {
+            ++wave;
+            startWave();
+        }
+        if (cheat == CHEAT_LAST_LEVEL) {
+            // Wave 14, the last formation (the fortress) on
+            // its second time round, with bombs and divers at full rate - and
+            // 9 lives, 5 lasers and the piercing shot.
+            wave = 14;
+            startWave();
+            lives = std::max(lives, 9);
+            laser = 5;
+            power = Power::Pierce;   // one weapon at a time; this one cuts through armour
+            powerT = POWER_TIME;
+        }
         step(dt);
         if (state == State::Over && stateT > 5.0f) {
             model->clearOverlayBuffer();

@@ -1649,6 +1649,14 @@ public:
             WaitingUntilOutput = true;
             return -1;
         }
+        const int cheat = takeCheat();
+        if (cheat == CHEAT_LAST_LEVEL) {
+            // The final level (the snowman, unless he's turned off), with every life there is.
+            loadLevel(levelCount() - 1);
+            lives = MAX_LIVES;
+        } else if (cheat == CHEAT_NEXT_LEVEL) {
+            return handleLevelClear();   // as if cleared: two more lives, or the win after the last
+        }
         constexpr double baseFrameMs = 50.0;
         double elapsedMs = consumeElapsedMs(baseFrameMs);
         if (elapsedMs <= 0.0) elapsedMs = baseFrameMs;
