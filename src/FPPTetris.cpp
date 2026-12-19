@@ -375,6 +375,28 @@ public:
         return cleared;
     }
 
+    // The cheat code. Tetris has no last level; the drop is at full speed from
+    // 14 lines (level 2), so that is where this puts it. The board stays.
+    void jumpToTopSpeed() {
+        const int need = (int)std::ceil((initialTimer - minTimer) / perLineDrop);
+        lines = std::max(lines, need);
+        level = lines / 10 + 1;
+        accumulatedDrop = maxSpeedDrop;
+        timer = minTimer;
+        levelBannerMs = bannerMs;
+        sfx("tetris", "LevelUp");
+    }
+
+    // The next-level cheat: as if the lines to reach it had been cleared.
+    void jumpToNextLevel() {
+        lines = level * 10;
+        level = lines / 10 + 1;
+        accumulatedDrop = std::min(maxSpeedDrop, lines * perLineDrop);
+        timer = std::max(minTimer, initialTimer - accumulatedDrop);
+        levelBannerMs = bannerMs;
+        sfx("tetris", "LevelUp");
+    }
+
     void increaseSpeed(int lines) {
         accumulatedDrop += static_cast<double>(lines) * perLineDrop;
         if (accumulatedDrop > maxSpeedDrop) {
@@ -487,6 +509,13 @@ public:
         if (!GameOn) {
             return showGameOver();
         }
+        const int cheat = takeCheat();
+        if (cheat == CHEAT_LAST_LEVEL) {
+            jumpToTopSpeed();
+        } else if (cheat == CHEAT_NEXT_LEVEL) {
+            jumpToNextLevel();
+        }
+
         double desiredFrame = std::max(minFrameInterval, timer / 2.0);
         if (desiredFrame <= 0.0) {
             desiredFrame = minFrameInterval;

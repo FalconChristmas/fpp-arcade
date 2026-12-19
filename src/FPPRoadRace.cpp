@@ -156,7 +156,11 @@ public:
             std::lock_guard<std::mutex> l(pressLock);
             todo.swap(presses);
         }
+        const int cheat = takeCheat();   // every frame: a code entered once it's over is dropped
         if (!over) {
+            if (cheat) {
+                applyCheat(cheat);
+            }
             for (auto &p : todo) {
                 onPress(p);
             }
@@ -204,7 +208,8 @@ private:
         int lane = 1;
         float y = 0;   // its top row, sliding to its lane's
         float speed = 0;
-        double dist = 0;    // metres driven: the distance that's scored, and what the difficulty goes by
+        double dist = 0;    // metres driven: the distance that's scored
+        double diffD = 0;   // what the difficulty goes by: dist, plus any cheat
         int bonus = 0;      // points for overtaking, presents and smashes
         int band = 0;
         float countT = 0, goT = 0, crashT = 0, ghostT = 0, boostT = 0, flashT = 0, outT = 0;
@@ -388,15 +393,35 @@ private:
         }
     }
 
+    // The cheats move the difficulty, not the distance scored: the next band,
+    // or the top one with lives topped up.
+    void applyCheat(int cheat) {
+        for (auto &r : roads) {
+            if (!r.joined || r.out) {
+                continue;
+            }
+            if (cheat == CHEAT_NEXT_LEVEL) {
+                const int b = std::min(4, r.band + 1);
+                r.diffD = std::max(r.diffD, (double)BAND_AT[b]);
+                if (r.band == 4) {
+                    r.diffD = std::max(r.diffD, (double)TOP_D);
+                }
+            } else if (cheat == CHEAT_LAST_LEVEL) {
+                r.diffD = std::max(r.diffD, (double)TOP_D);
+                r.lives = std::max(r.lives, 9);
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- speeds
     float cruise(const Road &r) const {
-        const float t = (float)std::min(1.0, r.dist / TOP_D);
-        const float beyond = (float)std::max(0.0, r.dist - TOP_D) * 0.008f;
+        const float t = (float)std::min(1.0, r.diffD / TOP_D);
+        const float beyond = (float)std::max(0.0, r.diffD - TOP_D) * 0.008f;
         return std::min(MAX_SPEED, 17.0f + 21.0f * t + beyond);
     }
     int bandOf(const Road &r) const {
         int b = 0;
-        while (b < 4 && r.dist >= BAND_AT[b + 1]) {
+        while (b < 4 && r.diffD >= BAND_AT[b + 1]) {
             ++b;
         }
         return b;
@@ -504,6 +529,7 @@ private:
 
         const float ds = r.speed * dt;
         r.dist += r.out ? 0 : ds;
+        r.diffD += r.out ? 0 : ds;
         r.scroll += ds * k;
         const int band = bandOf(r);
         if (band > r.band) {
@@ -561,12 +587,12 @@ private:
         if (r.dist < r.nextSpawn) {
             return;
         }
-        const float t = (float)std::min((double)MAX_BUSY, r.dist / TOP_D);
+        const float t = (float)std::min((double)MAX_BUSY, r.diffD / TOP_D);
         const int first = oncomingOn(r) ? 1 : 0, n = r.lanes - first;
         // Metres between them, for each lane going your way: a little roomier
         // with fewer lanes (fewer ways round), and for the first few hundred
         // metres while you get the feel of it.
-        const float gap = (30.0f - 14.0f * t) * 4.0f / std::max(1, n) * (n >= 4 ? 0.85f : 1.15f) * (r.dist < 300 ? 1.3f : 1.0f);
+        const float gap = (30.0f - 14.0f * t) * 4.0f / std::max(1, n) * (n >= 4 ? 0.85f : 1.15f) * (r.diffD < 300 ? 1.3f : 1.0f);
         r.nextSpawn = r.dist + gap * (0.6f + 0.8f * rnd(r));
         Kind kind = pickKind(r, r.band);
         RGB col = TRAFFIC[(int)(rnd(r) * 7) % 7];
@@ -661,7 +687,7 @@ private:
             r.nextOncoming = r.dist + 8;
             return;
         }
-        const float t = (float)std::min((double)MAX_BUSY, r.dist / TOP_D);
+        const float t = (float)std::min((double)MAX_BUSY, r.diffD / TOP_D);
         r.nextOncoming = r.dist + std::max(35.0f, 140.0f - 80.0f * t) * (0.7f + 0.6f * rnd(r));
         const Kind kind = rnd(r) < 0.75f ? Kind::Car : Kind::Van;
         r.traffic.push_back({kind, 0, x0, -1, TRAFFIC[(int)(rnd(r) * 7) % 7], false});

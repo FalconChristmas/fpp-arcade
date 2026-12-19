@@ -273,7 +273,15 @@ public:
         const float dt = (float)(consumeElapsedMs(FRAME_MS, 100.0) / 1000.0);
         clock += dt;
         frameDt = dt;
+        const int cheat = takeCheat();   // every frame: a code entered once it's over is dropped
         if (!over) {
+            if (cheat == CHEAT_NEXT_LEVEL) {
+                // Up a step of speed, as if that much more of the run had gone
+                // by (never back, once it is past the top step).
+                runT = std::max(runT, std::min(ramp, (band() + 1) * ramp / BANDS));
+            } else if (cheat == CHEAT_LAST_LEVEL) {
+                runT = std::max(runT, ramp);   // top speed, every kind of obstacle
+            }
             stepGame(dt);
         } else {
             overT += dt;

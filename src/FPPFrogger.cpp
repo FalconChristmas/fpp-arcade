@@ -126,6 +126,22 @@ public:
             model->setState(PixelOverlayState(PixelOverlayState::PixelState::Disabled));
             return 0;
         }
+        const int cheat = takeCheat();
+        if (cheat == CHEAT_NEXT_LEVEL) {
+            level++;
+            speedBoost = 1.0f;
+            initLevel();
+            sfx("frogger", "LevelClear");
+        } else if (cheat == CHEAT_LAST_LEVEL) {
+            // Frogger keeps speeding up, so "last" is level 10 (traffic and
+            // logs about twice as fast as level 1), with every spare frog
+            // there is to try it.
+            level = std::max(level, 10);
+            lives = std::max(lives, 8);
+            speedBoost = 1.0f;
+            initLevel();
+            sfx("frogger", "LevelClear");
+        }
 
         // An extra frog earned by the last level, a moment into the next.
         lifeBlinkT = std::max(0.0f, lifeBlinkT - (float)(elapsedMs / 1000.0));

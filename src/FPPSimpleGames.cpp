@@ -82,7 +82,14 @@ public:
             std::lock_guard<std::mutex> l(pressLock);
             todo.swap(presses);
         }
+        // Taken every frame, so a code entered after the game ended is dropped.
+        const int cheat = takeCheat();
         if (!over) {
+            if (cheat == CHEAT_LAST_LEVEL) {
+                lastLevel();
+            } else if (cheat == CHEAT_NEXT_LEVEL) {
+                nextLevel();
+            }
             for (auto &p : todo) {
                 onPress(p);
             }
@@ -117,6 +124,9 @@ protected:
     virtual void reset() = 0;
     virtual void onPress(const std::string &name) = 0;   // "A Button", "Up", ...
     virtual void stepGame(float dt) = 0;
+    // The cheat codes; only Stacker has levels.
+    virtual void lastLevel() {}
+    virtual void nextLevel() {}
     virtual void stepOver(float dt) {}
     virtual void draw() = 0;
     virtual void drawText() {}
@@ -238,6 +248,18 @@ private:
         owner = -1;
         towers[0] = Tower();
         towers[1] = Tower();
+        startLevel();
+    }
+
+    // The cheat code: the first level whose tower is the tallest (60 rows);
+    // the speed has topped out well before it.
+    void lastLevel() override {
+        const int base = H * 2 / (layerH * 5) + 6;
+        level = 1 + std::max(0, (60 - base + 3) / 4);
+        startLevel();
+    }
+    void nextLevel() override {
+        ++level;
         startLevel();
     }
 

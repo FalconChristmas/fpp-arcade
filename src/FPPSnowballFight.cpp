@@ -239,6 +239,11 @@ public:
         const float dt = (float)(consumeElapsedMs(FRAME_MS, 100.0) / 1000.0);
         clock += dt;
         stateT += dt;
+        // Every frame, so a code entered in the intro or once it's over is dropped.
+        const int cheat = takeCheat();
+        if (cheat && state != State::Over && state != State::Intro) {
+            useCheat(cheat);
+        }
         step(dt);
         if (state == State::Over && stateT > (winner < 0 ? 2.5f : 5.0f)) {
             return finish();
@@ -991,6 +996,29 @@ private:
             wordT = 1.0f;
             LogInfo(VB_PLUGIN, "Snowball Fight: a %s elf is in the water\n", NAME[e.team]);
         }
+    }
+
+    // The cheat code for the next level knocks out the team whose turn it
+    // isn't (whoever's playing wins on the spot). The one for the last level
+    // has nothing to do here: there's one fight, and it doesn't get harder.
+    void useCheat(int cheat) {
+        if (cheat != CHEAT_NEXT_LEVEL) {
+            return;
+        }
+        for (int i : team[1 - curTeam].members) {
+            Elf &e = elves[i];
+            if (alive(e)) {
+                e.health = 0;
+                e.flashT = 0.5f;
+                crater(cx(e) + 0.5f, std::round(e.y), craterR * 1.5f);
+                burst(cx(e) + 0.5f, std::round(e.y) - 2, HAT[e.team], 20, 9.0f);
+            }
+        }
+        ballOn = false;
+        trail.clear();
+        sfx(SFX, "KO");
+        state = State::Settle;
+        stateT = 0;
     }
 
     void gameOver(int win) {

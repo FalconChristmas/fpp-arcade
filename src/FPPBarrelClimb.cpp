@@ -121,6 +121,22 @@ public:
         clock += dt;
         stateT += dt;
         lifeBlinkT = std::max(0.0f, lifeBlinkT - dt);
+        // Taken every frame, so a code entered after the game ended is dropped.
+        const int taken = takeCheat();
+        const int cheat = state != State::Over ? taken : 0;
+        if (cheat == CHEAT_NEXT_LEVEL) {
+            ++level;
+            startLevel();
+        }
+        if (cheat == CHEAT_LAST_LEVEL) {
+            // The level where everything has topped out - the
+            // roll speed at 9, and the barrels at their fastest setting - with
+            // 9 lives.
+            const int fastestAt = sooner > 0 ? 1 + (int)std::ceil((slowest - fastest) / sooner) : 1;
+            level = std::clamp(fastestAt, 9, 99);
+            lives = std::max(lives, 9);
+            startLevel();
+        }
         step(dt);
         if (state == State::Over && stateT > 5.0f) {
             model->clearOverlayBuffer();
