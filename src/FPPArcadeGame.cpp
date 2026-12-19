@@ -13,6 +13,7 @@
 #include <list>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -252,6 +253,87 @@ std::string FPPArcadeGame::fromController(const std::string &button, const std::
     return name + " 2" + button.substr(dash);
 }
 
+std::atomic<bool> FPPArcadeGame::cheatCodes{true};
+
+// Two codes, entered while a game is being played (not on its pause menu),
+// each press within 2 seconds of the last:
+//   Up Up Down Down Left Right Left Right B A Start: the last level, or
+//     where an endless game is at its hardest
+//   Up Up Down Down Left Right Left Right A B Start: the next level
+// The directions play as usual. The B, A and Start that finish a code are
+// kept from the game, so they don't fire, drop a Stacker row or pause it.
+// A second player's presses, marked by fromController(), don't count.
+bool FPPArcadeGame::cheatInput(const std::string &button) {
+    struct Code {
+        const char *first, *second;
+        int cheat;
+        const char *what;
+    };
+    static const Code CODES[] = {
+        { "B Button", "A Button", FPPArcadeGameEffect::CHEAT_LAST_LEVEL, "last level" },
+        { "A Button", "B Button", FPPArcadeGameEffect::CHEAT_NEXT_LEVEL, "next level" },
+    };
+    static const char *const DIRS[] = { "Up", "Up", "Down", "Down", "Left", "Right", "Left", "Right" };
+    static constexpr size_t LENGTH = std::size(DIRS) + 3;
+    if (!cheatCodes) {
+        return false;
+    }
+    const size_t dash = button.find(" - ");
+    if (dash == std::string::npos) {
+        return false;
+    }
+    const std::string name = button.substr(0, dash);
+    if (button.compare(dash, std::string::npos, " - Pressed") != 0) {
+        cheatHeld.erase(name);
+        return false;
+    }
+    // A direction still held is an axis sending its position again, not a
+    // second press. Start's release never gets here, and it doesn't repeat.
+    if (name != "Start" && !cheatHeld.insert(name).second) {
+        return false;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (now - cheatAt > std::chrono::milliseconds(2000)) {
+        cheatHist.clear();   // too slow between presses: start over
+    }
+    cheatAt = now;
+    cheatHist.push_back(name);
+    if (cheatHist.size() > LENGTH) {
+        cheatHist.erase(cheatHist.begin());
+    }
+    for (const Code &c : CODES) {
+        std::vector<std::string> full(std::begin(DIRS), std::end(DIRS));
+        full.push_back(c.first);
+        full.push_back(c.second);
+        full.push_back("Start");
+        // Do the latest presses finish this code, or have they got as far
+        // as its first button, past the directions?
+        for (size_t k = std::min(full.size(), cheatHist.size()); k > std::size(DIRS); --k) {
+            if (!std::equal(full.begin(), full.begin() + k, cheatHist.end() - k)) {
+                continue;
+            }
+            PixelOverlayModel *m = PixelOverlayManager::INSTANCE.getModel(modelName);
+            if (m == nullptr) {
+                return false;
+            }
+            std::unique_lock<std::recursive_mutex> lock(m->getRunningEffectMutex());
+            FPPArcadeGameEffect *effect = dynamic_cast<FPPArcadeGameEffect *>(m->getRunningEffect());
+            if (!effect || effect->isPaused()) {
+                cheatHist.clear();
+                return false;   // the menu's buttons are the menu's
+            }
+            if (k < full.size()) {
+                return true;   // partway: keep this A or B from the game
+            }
+            cheatHist.clear();
+            LogInfo(VB_PLUGIN, "FPP Arcade: cheat code (%s) on %s\n", c.what, modelName.c_str());
+            effect->requestCheat(c.cheat);
+            return true;
+        }
+    }
+    return false;
+}
+
 //default behavior will map the axis directions to button presses
 void FPPArcadeGame::axis(const std::string &axis, int value, const std::string &joystickName) {
     std::string btn = "";
@@ -302,6 +384,9 @@ void FPPArcadeGame::axis(const std::string &axis, int value, const std::string &
         // As arcadeButton(): letting go of a stick never starts a game.
         if (btn.find(" - Released") != std::string::npos && !isRunning()) {
             return;
+        }
+        if (isRunning()) {
+            cheatInput(btn);   // directions only, so nothing here is kept from the game
         }
         button(btn);
     }
@@ -1020,6 +1105,10 @@ void arcadeButton(std::list<FPPArcadeGame *> &games, const std::string &pressed,
     // Letting go of a button never starts a game: not the button that picked
     // Exit on the pause menu, and not one held since the last game ended.
     if (!front->isRunning() && button.find(" - Released") != std::string::npos) {
+        return;
+    }
+    // The buttons that finish a cheat code aren't the game's.
+    if (front->isRunning() && front->cheatInput(button)) {
         return;
     }
     // Start starts the game from its title, or pauses it; anything else is

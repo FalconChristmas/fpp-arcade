@@ -4,6 +4,7 @@
 #include <atomic>
 #include <chrono>
 #include <map>
+#include <set>
 #include <array>
 #include <cmath>
 #include <list>
@@ -123,6 +124,14 @@ public:
     // a press while the pause menu is up: the menu is anyone's.
     std::string fromController(const std::string &button, const std::string &joystickName);
 
+    // The cheat codes (see cheatInput() in FPPArcadeGame.cpp). Takes each
+    // press and release meant for the running game, and returns true for a
+    // press that belongs to a code and should be kept from the game. Called
+    // with the plugin's games lock held, as button() and axis() are.
+    bool cheatInput(const std::string &button);
+    // The "cheatCodes" setting in the config file; on unless it says false.
+    static std::atomic<bool> cheatCodes;
+
     int getIdx() const { return idx; };
     void setIdx(int i) { idx = i; }
 protected:
@@ -134,6 +143,9 @@ protected:
     // axes, by controller name: a release is worked out from it, and two
     // controllers held at once mustn't take each other's.
     std::map<std::string, std::array<int, 2>> lastValues;
+    std::vector<std::string> cheatHist;   // the last few presses, for the cheat codes
+    std::chrono::steady_clock::time_point cheatAt;
+    std::set<std::string> cheatHeld;      // buttons down, so a repeat isn't a second press
     int idx;
 };
 
@@ -267,7 +279,23 @@ public:
     bool untouched() const {
         return std::chrono::steady_clock::now() - lastPress >= std::chrono::milliseconds(IDLE_TIMEOUT_MS);
     }
+    // A cheat code was entered. Presses arrive on another thread, so this
+    // only raises a flag: a game with levels takes it with takeCheat() in its
+    // own update() and jumps to its last level (for an endless game, where
+    // it is at its hardest) or the next one. The others never look.
+    static constexpr int CHEAT_LAST_LEVEL = 1, CHEAT_NEXT_LEVEL = 2;
+    void requestCheat(int which) {
+        cheatAt = std::chrono::steady_clock::now();
+        cheatPending.store(which);
+    }
+
 protected:
+    // 0, or a CHEAT_ value, once. A code the game didn't take within a second
+    // (it was over, or between games) is dropped, so it can't fire later.
+    int takeCheat() {
+        const int which = cheatPending.exchange(0);
+        return which && std::chrono::steady_clock::now() - cheatAt.load() < std::chrono::seconds(1) ? which : 0;
+    }
     // One frame while paused: draws the menu, or, once the menu has sat
     // untouched for PAUSE_TIMEOUT_MS or the game for IDLE_TIMEOUT_MS, clears
     // the model and ends the effect.
@@ -279,6 +307,8 @@ protected:
     PauseMenu pauseMenu;
     std::atomic<bool> exitWanted{false};
     std::atomic<bool> restartWanted{false};
+    std::atomic<int> cheatPending{0};
+    std::atomic<std::chrono::steady_clock::time_point> cheatAt{};
     // When the menu was opened or last moved; updatePaused() times out from it.
     std::chrono::steady_clock::time_point pauseTouched;
     bool pauseTimedOut = false;

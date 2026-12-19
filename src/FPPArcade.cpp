@@ -246,10 +246,13 @@ public:
         // Sound settings live beside the games, so saving the page applies
         // them too; with no file, or none in it, sound is off.
         Json::Value sound;
+        bool cheats = true;
         if (FileExists(FPP_DIR_CONFIG("/plugin.fpp-arcade.json"))) {
             Json::Value root;
             if (LoadJsonFromFile(FPP_DIR_CONFIG("/plugin.fpp-arcade.json"), root) && root.isObject()) {
                 sound = root["sound"];
+                // On unless the file says false, whatever else it holds.
+                cheats = !root["cheatCodes"].isBool() || root["cheatCodes"].asBool();
             }
             if (root.isObject()
                 && root.isMember("games")) {
@@ -273,6 +276,7 @@ public:
             }
         }
         ArcadeSound::configure(sound);
+        FPPArcadeGame::cheatCodes = cheats;
     }
 
     // Give back everything outside this library that points into it. Nothing
