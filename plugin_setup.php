@@ -155,6 +155,13 @@ if (is_readable('/proc/asound/cards')) {
     <div class="arcadeSoundMore"><label>Volume (%)
         <input type="number" id="arcadeSoundVolume" min="0" max="100" step="1" style="width: 80px"></label></div>
 </div>
+
+<h3>Cheat codes</h3>
+<div class="arcadeSound">
+    <div><label><input type="checkbox" id="arcadeCheatCodes"> Cheat codes</label>
+        <div class="hint">Two button codes, entered during a game, that jump to its last level or its next one; the
+        plugin's README lists them and what each game does. Untick to have the games ignore them.</div></div>
+</div>
 </div>
 
 <script>
@@ -344,6 +351,8 @@ function arcadeSoundSettings() {
 }
 function arcadeShowSound() {
     var s = arcadeSoundSettings();
+    // The cheat codes are on unless the file says false.
+    $('#arcadeCheatCodes').prop('checked', arcadeConfig.cheatCodes !== false);
     $('#arcadeSoundOn').prop('checked', s.enabled);
     if (!$('#arcadeSoundDevice option').filter(function () { return this.value === s.device; }).length) {
         // A card or sink that isn't there just now: keep it, so saving doesn't lose it.
@@ -360,6 +369,11 @@ $(document).on('change', '#arcadeSoundOn, #arcadeSoundDevice, #arcadeSoundVolume
     var v = parseInt($('#arcadeSoundVolume').val(), 10);
     s.volume = isNaN(v) ? ARCADE_SOUND_DEFAULTS.volume : Math.max(0, Math.min(100, v));
     arcadeShowSound();
+    arcadeChanged();
+});
+
+$(document).on('change', '#arcadeCheatCodes', function () {
+    arcadeConfig.cheatCodes = $(this).is(':checked');
     arcadeChanged();
 });
 
