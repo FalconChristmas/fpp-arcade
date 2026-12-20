@@ -275,9 +275,6 @@ bool FPPArcadeGame::cheatInput(const std::string &button) {
     };
     static const char *const DIRS[] = { "Up", "Up", "Down", "Down", "Left", "Right", "Left", "Right" };
     static constexpr size_t LENGTH = std::size(DIRS) + 3;
-    if (!cheatCodes) {
-        return false;
-    }
     const size_t dash = button.find(" - ");
     if (dash == std::string::npos) {
         return false;
@@ -285,6 +282,9 @@ bool FPPArcadeGame::cheatInput(const std::string &button) {
     const std::string name = button.substr(0, dash);
     if (button.compare(dash, std::string::npos, " - Pressed") != 0) {
         cheatHeld.erase(name);
+        return false;
+    }
+    if (!cheatCodes) {
         return false;
     }
     // A direction still held is an axis sending its position again, not a
@@ -383,6 +383,7 @@ void FPPArcadeGame::axis(const std::string &axis, int value, const std::string &
         }
         // As arcadeButton(): letting go of a stick never starts a game.
         if (btn.find(" - Released") != std::string::npos && !isRunning()) {
+            cheatInput(btn);   // it is still let go of, for the next game's codes
             return;
         }
         if (isRunning()) {
@@ -1105,6 +1106,9 @@ void arcadeButton(std::list<FPPArcadeGame *> &games, const std::string &pressed,
     // Letting go of a button never starts a game: not the button that picked
     // Exit on the pause menu, and not one held since the last game ended.
     if (!front->isRunning() && button.find(" - Released") != std::string::npos) {
+        // It is still let go of, for the next game's codes: the A that
+        // picked Exit on the pause menu is released after the game stopped.
+        front->cheatInput(button);
         return;
     }
     // The buttons that finish a cheat code aren't the game's.
