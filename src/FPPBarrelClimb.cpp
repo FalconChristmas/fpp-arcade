@@ -123,17 +123,17 @@ public:
         lifeBlinkT = std::max(0.0f, lifeBlinkT - dt);
         // Taken every frame, so a code entered after the game ended is dropped.
         const int taken = takeCheat();
-        const int cheat = state != State::Over ? taken : 0;
+        // One entered while the climber is dying is too: it doesn't undo the death.
+        const int cheat = state != State::Over && state != State::Dying ? taken : 0;
         if (cheat == CHEAT_NEXT_LEVEL) {
-            ++level;
-            startLevel();
+            nextLevel();
         }
         if (cheat == CHEAT_LAST_LEVEL) {
             // The level where everything has topped out - the
             // roll speed at 9, and the barrels at their fastest setting - with
-            // 9 lives.
+            // 9 lives. Never back from a later one.
             const int fastestAt = sooner > 0 ? 1 + (int)std::ceil((slowest - fastest) / sooner) : 1;
-            level = std::clamp(fastestAt, 9, 99);
+            level = std::max(level, std::clamp(fastestAt, 9, 99));
             lives = std::max(lives, 9);
             startLevel();
         }
@@ -279,6 +279,14 @@ private:
         startLevel();
     }
 
+    // On from a level that has been cleared, or skipped with the cheat code. A
+    // life earned and not yet given (that waits for the intro) is kept.
+    void nextLevel() {
+        lifeDue = earnsExtraLife(extraEvery, level) || lifeDue;
+        ++level;
+        startLevel();
+    }
+
     void startLevel() {
         buildGirders();
         buildLadders();
@@ -345,9 +353,7 @@ private:
             return;
         case State::Clear:
             if (stateT > 2.9f) {
-                lifeDue = earnsExtraLife(extraEvery, level);
-                ++level;
-                startLevel();
+                nextLevel();
             }
             return;
         case State::Over:

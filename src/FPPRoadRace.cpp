@@ -397,8 +397,8 @@ private:
     // or the top one with lives topped up.
     void applyCheat(int cheat) {
         for (auto &r : roads) {
-            if (!r.joined || r.out) {
-                continue;
+            if (!r.joined || r.out || r.lives <= 0) {
+                continue;   // out, or in the crash that puts it out
             }
             if (cheat == CHEAT_NEXT_LEVEL) {
                 const int b = std::min(4, r.band + 1);

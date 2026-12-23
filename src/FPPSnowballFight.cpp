@@ -998,27 +998,30 @@ private:
         }
     }
 
-    // The cheat code for the next level knocks out the team whose turn it
-    // isn't (whoever's playing wins on the spot). The one for the last level
-    // has nothing to do here: there's one fight, and it doesn't get harder.
+    // The cheat code for the next level wins the fight on the spot for the
+    // team whose turn it is - or, on the computer's turn, for the player it is
+    // up against. The one for the last level has nothing to do here: there's
+    // one fight, and it doesn't get harder.
     void useCheat(int cheat) {
         if (cheat != CHEAT_NEXT_LEVEL) {
             return;
         }
-        for (int i : team[1 - curTeam].members) {
+        const int win = !team[curTeam].human && team[1 - curTeam].human ? 1 - curTeam : curTeam;
+        if (!standing(win)) {
+            return;   // its last elf has just gone: the turn is about to settle it
+        }
+        // No craters: they could take the winners' snow from under them.
+        for (int i : team[1 - win].members) {
             Elf &e = elves[i];
             if (alive(e)) {
                 e.health = 0;
                 e.flashT = 0.5f;
-                crater(cx(e) + 0.5f, std::round(e.y), craterR * 1.5f);
                 burst(cx(e) + 0.5f, std::round(e.y) - 2, HAT[e.team], 20, 9.0f);
             }
         }
         ballOn = false;
         trail.clear();
-        sfx(SFX, "KO");
-        state = State::Settle;
-        stateT = 0;
+        gameOver(win);
     }
 
     void gameOver(int win) {

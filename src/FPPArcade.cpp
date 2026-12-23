@@ -426,6 +426,7 @@ public:
             if (candidates.front()->isRunning()) {
                 candidates.front()->stop();
             }
+            candidates.front()->forgetInput();   // its game may have ended by itself
             for (int i = 0; i < rotations; i++) {
                 FPPArcadeGame *g = candidates.front();
                 candidates.pop_front();

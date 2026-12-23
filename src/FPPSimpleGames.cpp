@@ -251,14 +251,23 @@ private:
         startLevel();
     }
 
-    // The cheat code: the first level whose tower is the tallest (60 rows);
-    // the speed has topped out well before it.
+    // The cheat codes. The last level is the first that slides at full speed
+    // from its bottom row (see speed()); the tower has reached its tallest, 60
+    // rows, by then on any model (see startLevel()). Never back from a later
+    // one. A race that has just been won is over, and stays won.
+    static constexpr int HARDEST = 17;
+    bool raceWon() const { return race && phase == Phase::Clear && towers[levelWinner].wins >= 2; }
     void lastLevel() override {
-        const int base = H * 2 / (layerH * 5) + 6;
-        level = 1 + std::max(0, (60 - base + 3) / 4);
+        if (raceWon()) {
+            return;
+        }
+        level = std::max(level, HARDEST);
         startLevel();
     }
     void nextLevel() override {
+        if (raceWon()) {
+            return;
+        }
         ++level;
         startLevel();
     }
@@ -478,7 +487,7 @@ private:
         if (phase == Phase::Clear) {
             // Show off the tower (or the race's result), then the next one.
             if (phaseT > 2.5f) {
-                if (race && towers[levelWinner].wins >= 2) {
+                if (raceWon()) {
                     gameOver(towers[levelWinner].score, levelWinner == 0 ? "LEFT" : "RIGHT", "WINS!", winsText());
                     return;
                 }

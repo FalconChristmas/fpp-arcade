@@ -142,16 +142,17 @@ public:
         lifeBlinkT = std::max(0.0f, lifeBlinkT - dt);
         // Taken every frame, so a code entered after the game ended is dropped.
         const int taken = takeCheat();
-        const int cheat = state != State::Over ? taken : 0;
+        // One entered as the cannon blows up is too: it doesn't undo the death.
+        const int cheat = state != State::Over && state != State::Dying ? taken : 0;
         if (cheat == CHEAT_NEXT_LEVEL) {
-            ++wave;
-            startWave();
+            nextWave();
         }
         if (cheat == CHEAT_LAST_LEVEL) {
             // Wave 14, the last formation (the fortress) on
             // its second time round, with bombs and divers at full rate - and
-            // 9 lives, 5 lasers and the piercing shot.
-            wave = 14;
+            // 9 lives, 5 lasers and the piercing shot. Never back, if Start
+            // Wave or the playing has got further.
+            wave = std::max(wave, 14);
             startWave();
             lives = std::max(lives, 9);
             laser = 5;
@@ -214,6 +215,14 @@ private:
     }
 
     int formationIndex() const { return (wave - 1) % 7; }
+
+    // On from a wave that has been cleared, or skipped with the cheat code. A
+    // life earned and not yet given (that waits for the intro) is kept.
+    void nextWave() {
+        lifeDue = earnsExtraLife(extraEvery, ++wavesCleared) || lifeDue;
+        ++wave;
+        startWave();
+    }
 
     void startWave() {
         aliens.clear();
@@ -326,9 +335,7 @@ private:
             return;
         case State::Clear:
             if (stateT > 2.0f) {
-                lifeDue = earnsExtraLife(extraEvery, ++wavesCleared);
-                ++wave;
-                startWave();
+                nextWave();
             }
             return;
         case State::Over:

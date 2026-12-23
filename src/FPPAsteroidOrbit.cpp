@@ -159,15 +159,13 @@ public:
         const int taken = takeCheat();
         const int cheat = state != State::Over ? taken : 0;
         if (cheat == CHEAT_NEXT_LEVEL) {
-            ++sector;
-            placeShip(W / 2.0f, top + PH / 2.0f);
-            startSector();
+            nextSector();
         }
         if (cheat == CHEAT_LAST_LEVEL) {
             // The sector where the rock count stops growing
             // (12), and at least sector 10, with full fuel and ammo, every
             // shockwave and 5 lives (all that fit beside them on row 0).
-            sector = std::max(10, 13 - baseRocks);
+            sector = std::max({sector, 10, 13 - baseRocks});   // never back
             lives = std::max(lives, 5);
             ammo = MAX_AMMO;
             fuel = 1.0f;
@@ -266,6 +264,17 @@ private:
         held.store(0);
         fireNow.store(false);
         pulseNow.store(false);
+        placeShip(W / 2.0f, top + PH / 2.0f);
+        startSector();
+    }
+
+    // On from a sector that has been cleared, or skipped with the cheat code.
+    // A life earned and not yet given (that waits for the intro) is kept.
+    void nextSector() {
+        lifeDue = earnsExtraLife(extraEvery, sector) || lifeDue;
+        ++sector;
+        pulses = std::min(9, pulses + 1);
+        thrusting = false;   // no flame under the parked ship through the intro
         placeShip(W / 2.0f, top + PH / 2.0f);
         startSector();
     }
@@ -546,12 +555,7 @@ private:
                     // Through to the next sector.
                     sfx("asteroidorbit", "Warp");
                     score += 500;
-                    lifeDue = earnsExtraLife(extraEvery, sector);
-                    ++sector;
-                    pulses = std::min(9, pulses + 1);
-                    thrusting = false;   // no flame under the parked ship through the intro
-                    placeShip(W / 2.0f, top + PH / 2.0f);
-                    startSector();
+                    nextSector();
                     return;
                 }
             }

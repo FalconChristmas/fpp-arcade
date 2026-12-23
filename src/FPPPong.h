@@ -9,6 +9,7 @@ public:
     virtual ~FPPPong();
     
     virtual const std::string &getName() override;
+    bool hasCheats() override { return false; }   // no levels to jump to
     
     virtual void button(const std::string &button) override;
     // Controls 4 tells the players' controllers apart by name.

@@ -327,8 +327,9 @@ private:
     void applyCheat(int cheat) {
         for (int i = 0; i < laneCount(); ++i) {
             Lane &l = lanes[i];
-            if (l.phase == Phase::Out) {
-                continue;
+            if (l.phase == Phase::Tip || l.phase == Phase::Fall || l.phase == Phase::Out ||
+                (l.phase == Phase::Walk && !l.made)) {
+                continue;   // out, or on the way down
             }
             if (cheat == CHEAT_NEXT_LEVEL) {
                 l.score += 5;
@@ -336,8 +337,10 @@ private:
             } else if (cheat == CHEAT_LAST_LEVEL) {
                 l.level = std::max(l.level, HARDEST);
             }
-            // The next box too, unless a stick is already on its way to it.
-            const int keep = l.cur + (l.phase == Phase::Ready ? 1 : 2);
+            // The next box too, unless a stick is already on its way to it -
+            // and while one is growing or dropping, the box after that as
+            // well: maxLen() stops the stick short of where that one is.
+            const int keep = l.cur + (l.phase == Phase::Ready ? 1 : l.phase == Phase::Walk ? 2 : 3);
             if ((int)l.boxes.size() > keep) {
                 l.boxes.erase(l.boxes.begin() + keep, l.boxes.end());
             }

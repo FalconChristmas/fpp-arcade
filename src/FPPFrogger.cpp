@@ -128,10 +128,8 @@ public:
         }
         const int cheat = takeCheat();
         if (cheat == CHEAT_NEXT_LEVEL) {
-            level++;
             speedBoost = 1.0f;
-            initLevel();
-            sfx("frogger", "LevelClear");
+            nextLevel();
         } else if (cheat == CHEAT_LAST_LEVEL) {
             // Frogger keeps speeding up, so "last" is level 10 (traffic and
             // logs about twice as fast as level 1), with every spare frog
@@ -202,13 +200,8 @@ public:
                 score += 50;
                 resetFrog();
                 if (std::all_of(homeFilled.begin(), homeFilled.end(), [](bool f){ return f; })) {
-                    if (earnsExtraLife(opt.extraLife, level)) {
-                        lifeDueMs = 1500;
-                    }
-                    level++;
                     score += 100;
-                    initLevel();
-                    sfx("frogger", "LevelClear");
+                    nextLevel();
                 } else {
                     sfx("frogger", "Home");
                 }
@@ -382,6 +375,16 @@ private:
         frog.gw = frog.gh = 1;
         frog.gx = std::clamp(gridCols / 2, 0, gridCols - 1);
         frog.gy = std::clamp(startRow,      0, gridRows - 1);
+    }
+
+    // On from a level that has been cleared, or skipped with the cheat code.
+    void nextLevel() {
+        if (earnsExtraLife(opt.extraLife, level)) {
+            lifeDueMs = 1500;
+        }
+        level++;
+        initLevel();
+        sfx("frogger", "LevelClear");
     }
 
     // sound: "Splash" in the water, "Squash" under a car.

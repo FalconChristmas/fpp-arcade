@@ -4,7 +4,6 @@
 #include <atomic>
 #include <chrono>
 #include <map>
-#include <set>
 #include <array>
 #include <cmath>
 #include <list>
@@ -125,10 +124,17 @@ public:
     std::string fromController(const std::string &button, const std::string &joystickName);
 
     // The cheat codes (see cheatInput() in FPPArcadeGame.cpp). Takes each
-    // press and release meant for the running game, and returns true for a
-    // press that belongs to a code and should be kept from the game. Called
-    // with the plugin's games lock held, as button() and axis() are.
+    // press meant for the running game, and returns true for one that belongs
+    // to a code and should be kept from the game. Every call is a press of
+    // its own: axis() leaves out a direction the stick is only sending again.
+    // Called with the plugin's games lock held, as button() and axis() are.
     bool cheatInput(const std::string &button);
+    // Whether this game does anything with the codes. One that doesn't gets
+    // every press, A, B and Start included.
+    virtual bool hasCheats() { return true; }
+    // The controls are going to another game, or this one is stopping: what
+    // was held here is let go of somewhere else, so forget it.
+    void forgetInput();
     // The "cheatCodes" setting in the config file; on unless it says false.
     static std::atomic<bool> cheatCodes;
 
@@ -145,7 +151,6 @@ protected:
     std::map<std::string, std::array<int, 2>> lastValues;
     std::vector<std::string> cheatHist;   // the last few presses, for the cheat codes
     std::chrono::steady_clock::time_point cheatAt;
-    std::set<std::string> cheatHeld;      // buttons down, so a repeat isn't a second press
     int idx;
 };
 

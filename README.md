@@ -120,19 +120,22 @@ Games page.
 |------|-----------|-----------|
 | **Breakout** | The final level (the snowman, unless he's turned off), with 9 lives. | As a cleared level: the next one, with its two extra lives; after the last, the win. |
 | **Tetris** | Full drop speed (reached at 14 lines). The board stays. | The next level's speed, as if its lines were cleared. |
-| **Stacker** | The first level with the tallest tower (60 rows). | The next level, with a fresh tower. |
+| **Stacker** | Level 17: the tallest tower (60 rows), at full speed from its first row. | The next level, with a fresh tower. |
 | **Frogger** | Level 10, with 8 spare frogs. | The next level. |
 | **Maze Chase** | Level 10, or the level the narrow maze starts at if that's later, with 9 lives. | The next level. |
 | **Barrel Climb** | The level where the barrels are at their fastest (at least 9), with 9 lives. | The next level. |
-| **Star Defenders** | Wave 14, the fortress, with 9 lives, 5 lasers and the piercing shot. | The next wave. |
+| **Star Defenders** | Wave 14, the fortress (or the wave you're on, if that's later), with 9 lives, 5 lasers and the piercing shot. | The next wave. |
 | **Asteroid Orbit** | The sector where the rock count stops growing (at least 10), with full fuel and ammo, 9 shockwaves and 5 lives. | The next sector. |
 | **Stick Bridge** | The narrowest, farthest boxes (level 25). | Five boxes on: 5 points and 5 levels. |
 | **Sky Jump** | The hardest stretch of the climb, with 9 lives and a star. | One stretch harder. |
 | **Reindeer Run** | Top speed, with every kind of obstacle. | The next step of speed. |
 | **Road Race** | The top stretch's speed and traffic, with 9 lives. | The next stretch's. |
-| **Snowball Fight** | Nothing: there's one fight. | The team whose turn it is wins. |
+| **Snowball Fight** | Nothing: there's one fight. | The team whose turn it is wins; on the computer's turn, the player does. |
 
-Pong, Snake, Flap and Light Memory have no levels and ignore both.
+The last level never takes you back from a later one, and the next level earns the extra life that
+clearing the level would have. A code entered while you're losing a life does nothing.
+
+Pong, Snake, Flap and Light Memory have no levels and ignore both: every press of a code is theirs.
 
 ## Commands
 

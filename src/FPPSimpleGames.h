@@ -24,6 +24,7 @@ class FPPFlap : public FPPArcadeGame {
 public:
     FPPFlap(Json::Value &config) : FPPArcadeGame(config) {}
     virtual const std::string &getName() override;
+    bool hasCheats() override { return false; }   // no levels to jump to
     virtual void button(const std::string &button) override;
     // With a controller each, the second one flaps the blue bird with Up
     // as well.
@@ -34,6 +35,7 @@ class FPPLightMemory : public FPPArcadeGame {
 public:
     FPPLightMemory(Json::Value &config) : FPPArcadeGame(config) {}
     virtual const std::string &getName() override;
+    bool hasCheats() override { return false; }   // no levels to jump to
     virtual void button(const std::string &button) override;
 };
 

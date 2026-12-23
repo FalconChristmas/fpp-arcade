@@ -9,6 +9,7 @@ public:
     virtual ~FPPSnake();
 
     virtual const std::string &getName() override;
+    bool hasCheats() override { return false; }   // no levels to jump to
 
     virtual void button(const std::string &button) override;
     // With Two Players on two controllers, the second one is the blue snake's.

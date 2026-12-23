@@ -104,11 +104,10 @@ public:
         lifeBlinkT = std::max(0.0f, lifeBlinkT - dt);
         // Taken every frame, so a code entered at game over is dropped.
         const int taken = takeCheat();
-        const int cheat = state != State::Over ? taken : 0;
+        // One entered while the player is dying is too: it doesn't undo the death.
+        const int cheat = state != State::Over && state != State::Dying ? taken : 0;
         if (cheat == CHEAT_NEXT_LEVEL) {
-            ++level;
-            buildMaze();
-            resetActors();
+            nextLevel();
             sfx("mazechase", "LevelClear");
         } else if (cheat == CHEAT_LAST_LEVEL) {
             // Level 10, where both speeds and the ghosts' release gap have
@@ -417,6 +416,14 @@ private:
         sfx("mazechase", "Start");
     }
 
+    // On from a level that has been cleared, or skipped with the cheat code.
+    void nextLevel() {
+        lifeDue = perLevel > 0;   // every level cleared
+        ++level;
+        buildMaze();
+        resetActors();
+    }
+
     void resetActors() {
         px = c;
         py = tunnelY;
@@ -476,10 +483,7 @@ private:
             return;
         case State::Clear:
             if (stateT > 2.0f) {
-                lifeDue = perLevel > 0;   // every level cleared
-                ++level;
-                buildMaze();
-                resetActors();
+                nextLevel();
             }
             return;
         case State::Over:
